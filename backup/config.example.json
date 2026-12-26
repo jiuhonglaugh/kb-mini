@@ -1,0 +1,93 @@
+{
+  "_说明": "复制本文件为 config.json 后修改。所有相对路径相对 kb-app/ 目录。敏感值用 ${环境变量名} 占位。数据源用 ${KB_DATA_DIR} 自动跟随应用数据目录（本地=backend/data，Docker=/app/data），一般无需改。",
+
+  "backup_root": "${KB_DATA_DIR}/backups",
+  "timestamp_format": "%Y%m%d-%H%M%S",
+  "upload_batch": false,
+
+  "schedule": {
+    "_说明": "mode=daily 按 time 每天执行；interval 按 interval_minutes 分钟执行；once 仅手动。run_on_start 启动守护时是否立即跑一次。",
+    "mode": "daily",
+    "time": "03:00",
+    "interval_minutes": 0,
+    "run_on_start": false
+  },
+
+  "database": {
+    "sqlite": {
+      "enabled": true,
+      "source": "${KB_DATA_DIR}/kb.sqlite3",
+      "filename": "kb.sqlite3",
+      "retention": { "max_count": 7, "max_days": 30 }
+    },
+    "postgres": {
+      "_说明": "迁移到 PG 后启用。format=custom(推荐,可单表恢复) 或 plain(SQL文本)。pg_dump_path 填绝对路径更稳妥。",
+      "enabled": false,
+      "host": "127.0.0.1",
+      "port": 5432,
+      "user": "kb",
+      "password": "${PG_PASSWORD}",
+      "database": "kb",
+      "pg_dump_path": "pg_dump",
+      "pg_restore_path": "pg_restore",
+      "format": "custom",
+      "retention": { "max_count": 7, "max_days": 30 }
+    }
+  },
+
+  "files": {
+    "enabled": true,
+    "dirs": [
+      { "name": "uploads", "path": "${KB_DATA_DIR}/uploads" }
+    ],
+    "retention": { "max_count": 7, "max_days": 30 }
+  },
+
+  "remotes": [
+    {
+      "_说明": "本地目录：第二块硬盘 / NAS 挂载点。type=local",
+      "name": "second-disk",
+      "type": "local",
+      "enabled": false,
+      "path": "D:/backup/kb-mini",
+      "retention": { "max_count": 7, "max_days": 30 }
+    },
+    {
+      "_说明": "S3 兼容：AWS S3 / MinIO / 腾讯云COS / 阿里云OSS。path_style=true 适合 MinIO/自建；COS/OSS 需开启 SigV4 兼容。",
+      "name": "minio",
+      "type": "s3",
+      "enabled": false,
+      "endpoint": "http://192.168.1.111:9000",
+      "bucket": "kb-backups",
+      "region": "us-east-1",
+      "access_key": "${S3_ACCESS_KEY}",
+      "secret_key": "${S3_SECRET_KEY}",
+      "path_style": true,
+      "prefix": "kb-mini/",
+      "retention": { "max_count": 7, "max_days": 30 }
+    },
+    {
+      "_说明": "SSH：远程主机目录。推荐 key_path 私钥；仅密码认证需系统装 sshpass。",
+      "name": "backup-server",
+      "type": "ssh",
+      "enabled": false,
+      "host": "192.168.1.100",
+      "port": 22,
+      "username": "backup",
+      "password": "${SSH_PASSWORD}",
+      "key_path": "",
+      "remote_dir": "/srv/backups/kb-mini",
+      "retention": { "max_count": 7, "max_days": 30 }
+    },
+    {
+      "_说明": "WebDAV：群晖/威联通/坚果云等 NAS。url 填 WebDAV 跟路径。",
+      "name": "nas-webdav",
+      "type": "webdav",
+      "enabled": false,
+      "url": "https://nas.example.com:5006/backup",
+      "username": "${WEBDAV_USER}",
+      "password": "${WEBDAV_PASS}",
+      "retention": { "max_count": 7, "max_days": 30 }
+    }
+  ]
+}

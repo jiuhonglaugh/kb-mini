@@ -1,0 +1,166 @@
+"""MCP 工具：身份仅来自请求 Token，所有查询走 services 层并写审计。"""
+from __future__ import annotations
+
+import json
+
+from fastapi import HTTPException
+from mcp.server.fastmcp import Context
+
+from .. import auth, feedback_service, services, token_scope
+from .access import mcp
+
+
+def _user_from_ctx(ctx: Context) -> dict:
+    request = ctx.request_context.request
+    auth_header = request.headers.get("Authorization", "")
+    token = ""
+    if auth_header.lower().startswith("bearer "):
+        token = auth_header[7:].strip()
+    elif request.headers.get("X-API-Key"):
+        token = request.headers.get("X-API-Key", "").strip()
+    row = auth.resolve_api_token(token) if token else None
+    if row is None:
+        raise ValueError("无效或缺失的 API Token，请在请求头提供 Authorization: Bearer <token>")
+    # MCP 始终强制按 token 的文档权限过滤；把范围注入 contextvar 供 services 层读取。
+    # 同时记录来源 IP 与渠道，让 services 层的越权拒绝审计也能正确归因到 mcp。
+    token_scope.apply(row["id"], row["tid"], channel="mcp")
+    auth.set_audit_ip(_ip(ctx))
+    # MCP 显式用 "mcp" 渠道，清掉可能残留的 REST 覆盖标记，避免审计归因错乱
+    auth.clear_audit_channel()
+    return row
+
+
+def _ip(ctx: Context) -> str:
+    request = ctx.request_context.request
+    return auth.resolve_ip(request.headers, request.client.host if request.client else "")
+
+
+@mcp.tool()
+def list_knowledge_bases(ctx: Context, keyword: str | None = None) -> str:
+    """列出当前用户可访问的知识库，含每个库的文档清单（文档 id + 文件名）、文档数与切块数。
+
+    keyword（可选）：按 文件名 / 库名 / 库描述 模糊过滤，用于快速定位「某个文档在哪个知识库」。
+    建议先调用本工具确认文档所在知识库，再用其 id 调用 retrieve(kb_id=...)；
+    retrieve 不传 kb_id 时会在你的全部可见知识库中检索（结果可能较慢/较杂）。
+    """
+    user = _user_from_ctx(ctx)
+    kbs = services.list_kbs(user["id"])
+    kw = (keyword or "").strip().lower()
+    # 只保留当前 token 有授权文档的库
+    allowed_kbs = token_scope.scoped_kb_ids(user["id"], [k["id"] for k in kbs]) or []
+    visible = []
+    for k in kbs:
+        if k["id"] not in allowed_kbs:
+            continue
+        # 该库中 token 可见的文档（list_documents 内部已按 token 文档权限过滤）
+        try:
+            docs = services.list_documents(user["id"], k["id"])
+        except Exception:  # noqa: BLE001 - 无搜索权限的库直接跳过
+            docs = []
+        docs = [d for d in docs if d.get("status", "ready") == "ready"]
+        doc_count = len(docs)
+        if doc_count == 0:
+            continue
+        if kw:
+            name_hit = kw in (str(k.get("name") or "") + " " + str(k.get("description") or "")).lower()
+            doc_hits = [d for d in docs if kw in str(d.get("filename") or "").lower()]
+            if doc_hits:
+                docs = doc_hits
+            elif not name_hit:
+                continue
+        visible.append({
+            "id": k["id"], "name": k["name"], "description": k["description"],
+            "doc_count": doc_count, "chunk_count": k["chunk_count"],
+            "documents": [{"id": d["id"], "filename": d["filename"]} for d in docs[:50]],
+            "documents_truncated": len(docs) > 50,
+        })
+    auth.audit(user["id"], "mcp", "list_kb", f"keyword={keyword}" if keyword else "", ip=_ip(ctx))
+    return json.dumps(visible, ensure_ascii=False)
+
+
+@mcp.tool()
+def list_documents(kb_id: int, ctx: Context) -> str:
+    """列出指定知识库中的文档（含文档 id、文件名、切块数、状态）。"""
+    user = _user_from_ctx(ctx)
+    docs = services.list_documents(user["id"], kb_id)
+    auth.audit(user["id"], "mcp", "list_docs", f"kb={kb_id}", ip=_ip(ctx))
+    return json.dumps(docs, ensure_ascii=False)
+
+
+@mcp.tool()
+def retrieve(
+    query: str,
+    ctx: Context,
+    kb_id: int | None = None,
+    doc_ids: list[int] | None = None,
+    top_k: int | None = None,
+    threshold: float | None = None,
+    hybrid: bool | None = None,
+    rerank: bool | None = None,
+) -> str:
+    """对知识库做语义检索，返回相关片段、得分与出处（可选取重排序精排）。
+
+    范围：kb_id=指定知识库（可先用 list_knowledge_bases 确认文档所在库）；doc_ids=只在这些文档里检索；
+    两者都不传时在你的全部可见知识库中检索（不必先猜 kb_id）。
+    结果里的 interaction_id 用于回答完成后调用 submit_feedback 回传本次检索是否有用。
+    """
+    user = _user_from_ctx(ctx)
+    # 未指定库但指定了文档：文档同属一个库时回填 kb_id，审计/库级参数能归属到该库
+    eff_kb_id = kb_id if kb_id is not None else services.infer_kb_id(doc_ids)
+    result = services.retrieve(
+        user["id"], eff_kb_id, query, top_k, threshold, hybrid,
+        save=True, channel="mcp", doc_ids=doc_ids, rerank=rerank,
+    )
+    return json.dumps(result, ensure_ascii=False)
+
+
+@mcp.tool()
+def get_document(doc_id: int, ctx: Context) -> str:
+    """获取单个文档的元数据。"""
+    user = _user_from_ctx(ctx)
+    doc = services.get_document(user["id"], doc_id)
+    auth.audit(user["id"], "mcp", "get_doc", f"doc={doc_id}", ip=_ip(ctx))
+    return json.dumps(doc, ensure_ascii=False)
+
+
+@mcp.tool()
+def get_chunks(doc_id: int, ctx: Context) -> str:
+    """获取文档的全部切块内容。"""
+    user = _user_from_ctx(ctx)
+    chunks = services.get_chunks(user["id"], doc_id)
+    auth.audit(user["id"], "mcp", "get_chunks", f"doc={doc_id}", ip=_ip(ctx))
+    return json.dumps(chunks, ensure_ascii=False)
+
+
+@mcp.tool()
+def submit_feedback(
+    interaction_id: int,
+    rating: int,
+    ctx: Context,
+    reason: str = "",
+    comment: str = "",
+    answer: str = "",
+) -> str:
+    """回答完成后，对本次检索结果是否有用做一次自评并回传（用于改进知识库召回质量，每次检索后应调用一次）。
+
+    interaction_id: retrieve 工具返回结果里的 interaction_id。
+    rating: 1=召回片段对回答有用；-1=没用（必须至少给一个 reason）。
+    reason: 原因代码，多个用逗号分隔；rating=-1 时可选：
+            not_found（库里没找到与问题相关的内容）、
+            irrelevant_source（召回的片段与问题不相关/答非所问）、
+            incomplete（片段不完整，缺少回答要点）、
+            wrong_answer（片段内容与问题不符或有误）、
+            other（其他）。
+    comment: 可选，一句话补充说明（最多 500 字）。
+    answer: 可选，你最终给用户的回答文本（写入反馈快照，便于在差评工作台按答案关键词搜索）。
+    """
+    user = _user_from_ctx(ctx)
+    try:
+        res = feedback_service.submit_interaction_feedback(
+            int(interaction_id),
+            {"rating": rating, "reason": reason, "comment": comment, "answer": answer},
+            user, channel="mcp", source="model",
+        )
+        return json.dumps({"ok": True, **res}, ensure_ascii=False)
+    except HTTPException as e:
+        return json.dumps({"ok": False, "error": str(e.detail)}, ensure_ascii=False)

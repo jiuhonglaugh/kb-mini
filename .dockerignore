@@ -1,0 +1,30 @@
+# 依赖 / 构建产物（镜像内重新安装、重新构建）
+frontend/node_modules
+frontend/dist
+**/__pycache__
+**/*.pyc
+*.egg-info
+
+# 数据与日志（绝不能打进镜像，避免把历史数据/密钥固化）
+backend/data
+backend/*.log
+*.log
+backend/.env
+.env
+docker.env
+# 统一持久化目录（宿主机数据，绝不进镜像）
+storage/
+# 通用兜底：任何位置的用户数据/数据库/备份/上传文件都不进镜像
+**/*.sqlite3
+**/*.sqlite3-*
+**/*.db
+**/uploads/
+**/backups/
+*.tar.gz
+*.zip
+
+# 测试脚本与文档
+backend/*test*.py
+README.md
+.git
+.gitignore

@@ -1,0 +1,29 @@
+services:
+  kb-mini:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: zhujiuhong/kb-mini:latest
+    container_name: kb-mini
+
+    # host 网络：容器直接共享宿主机网络栈，审计能拿到真实客户端 IP（bridge 端口映射只能看到网桥网关）。
+    # 因此不再写 ports 映射——服务直接监听宿主机 8010；上层如需 HTTPS/TLS 由外层代理服务配置。
+    network_mode: host
+
+    volumes:
+      # ① 安装前配置：env 文件单独放部署目录，不属于应用生成数据
+      - ./kb.env:/app/backend/.env:ro
+      # ② 应用生成数据：统一挂 ./storage 到容器 /app/data，宿主机只管这一个数据目录
+      #    容器 /app/data 下：config/config.json、uploads/、backups/、kb.sqlite3
+      #    子目录由镜像启动时自动创建，config.json 与 kb.sqlite3 首次运行自动生成
+      - ./storage:/app/data
+
+    # 容器专属固定路径，写死在这里（优先级高于 env 文件，避免被误改）
+    environment:
+      KB_DATA_DIR: /app/data
+      KB_FRONTEND_DIST: /app/frontend/dist
+      KB_SERVE_FRONTEND: "1"
+      # 备份配置：storage/config/config.json（应用生成，首次启动自动创建）
+      BACKUP_CONFIG: /app/data/config/config.json
+
+    restart: unless-stopped

@@ -1,0 +1,40 @@
+# 依赖与构建产物
+frontend/node_modules/
+frontend/dist/
+**/__pycache__/
+**/*.pyc
+*.egg-info/
+
+# 本地环境文件（含密钥，绝不入库；模板见 docker.env.example）
+.env
+backend/.env
+docker.env
+
+# 运行时数据、数据库与备份（含上传文件 / 历史备份，绝不入库）
+storage/
+backend/data/
+backups/
+backup/config.json
+backup/*.tar.gz
+backup/*.zip
+backup/*.sqlite3*
+**/*.sqlite3
+**/*.sqlite3-*
+**/*.sqlite3.bak*
+**/*.db
+**/uploads/
+*.tar.gz
+*.zip
+
+# 日志
+*.log
+backend/server*.log
+frontend/dev.log
+
+# 测试与临时产物
+backend/*test*.py
+.pytest_cache/
+_tmp_*
+
+# 文档修订前的旧备份（历史对照用，不再入库）
+*.md.bak-*

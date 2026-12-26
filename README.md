@@ -1,0 +1,177 @@
+# KB Mini — 轻量多租户知识库
+
+![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)
+
+面向个人普通用户的知识库系统：Web 管理界面 + 对外 MCP 服务，多用户数据隔离。
+范围只做知识库管理与召回测试（问答为可选层），不做智能体/工作流。
+
+## 特性
+
+- **知识库管理**：多知识库、文档上传（PDF/DOCX/MD/TXT）、切块预览与手动编辑、重建索引、更新内容（原地替换文档保留 ID，历史来源与评测用例不失效；删除被评测用例引用的文档需二次确认）
+- **团队知识库（团队版）**：团队 / 成员 / 角色 / 邀请码；访问档位（none/snippet/read/edit/manage）+ 独立下载开关 + 文档级 ACL；系统权限委派（创建团队 / 用户管理 / 审计日志）；团队共享向量化 / 问答接口；ZIP 批量导入
+- **空间维度**：审计日志与概览支持个人 / 团队 / 全部空间筛选；API Token 三层授权树（空间→库→文档）
+- **可安装应用（PWA）**：在浏览器里「安装到桌面 / 主屏幕」，独立窗口、离线外壳、任务栏快捷方式；需要 HTTPS 或 localhost（做法见文档 7.13）
+- **召回测试**：语义检索（可选混合关键词）、Top-K 与相似度阈值、结果带出处、测试历史留存
+- **重排序 Rerank（可选精排层）**：先粗排召回候选再用外部 `/rerank` 接口精排，兼容 Jina / Cohere / SiliconFlow / Xinference / vLLM / TEI；未配置或调用失败自动回退粗排（fail-open + 熔断），不改索引；看板与历史按「未重排 / 已重排」双轨参考线统计（做法见文档 7.14）
+- **可选问答**：检索片段拼接后调用外部 LLM 生成带引用答案（配置 `QA_API_KEY` 启用）
+- **检索评测**：个人评测集与用例（期望文档 / 期望关键词）、A/B 双轨批量评测、Recall@K / MRR / nDCG@K 与逐题双分数片段对比
+- **反馈闭环与调参建议**：Agent 模型自动回传差评（MCP `submit_feedback` / REST，记 `source=model`，与网页人工反馈分轨）、召回快照归因（无命中 / 低于参考线 / 命中了但答不好）、差评工作台与「差评转评测用例」、基于反馈 + 检索质量 + A/B 的调参建议（T1~T8）与一键应用；网页端人工反馈（测试问答 / 历史详情 👍/👎 + 原因多选，可撤回）、差评工作台关键字可搜答案快照、失效评测期望文档一键重绑（做法见文档 7.16、7.15）
+- **对外 MCP**：Streamable HTTP，6 个标准工具，API Token 鉴权
+- **多用户隔离**：所有数据带 `user_id` 强制过滤；身份只从凭证解析，工具参数无法越权
+- **弱机器友好**：向量用 numpy 暴力检索（个人级数据量足够），重活全走外部 embedding/LLM
+
+## 目录结构
+
+后端 `backend/app/` 的顶层模块已全部按同名包组织（每个包用 `__init__.py` 全量再导出原符号与 `__all__`），**外部调用方写法完全不变**，例如 `from app import permissions`、`app.main:app`、`auth.audit(...)`、`settings_store.update(...)` 均照旧可用。
+
+```
+kb-app/
+├── backend/
+│   ├── app/                     # 全部为同名包（对外符号与包化前一致）
+│   │   ├── main/                # FastAPI 入口：lifecycle / errors / frontend（REST + MCP + SPA 托管）
+│   │   ├── config/              # 配置（paths / settings；全部可用环境变量/.env 覆盖）
+│   │   ├── database/            # SQLite 连接、审计上下文、init_db 入口
+│   │   ├── schema/              # 建表 DDL（按域切片后按原顺序拼接 SCHEMA）
+│   │   ├── migrations/          # 幂等补列 / 重建 / 回填
+│   │   ├── auth/                # bcrypt / JWT / API Token / 隔离依赖
+│   │   ├── permissions/         # 权限唯一收口（访问档位 / 团队角色 / 委派 / 可见范围）
+│   │   ├── token_scope/         # API Token 三层授权树与过滤
+│   │   ├── profiles/            # 模型接口作用域化与个人 / 团队解析链
+│   │   ├── embedding/ / llm/ / rerank/   # 外部向量化 / 问答 / 重排适配层
+│   │   ├── vectorstore/         # 向量存储与余弦 / BM25 混合检索
+│   │   ├── chunking/ / chunkers/ # 文档解析、去空行、切块与自定义解析沙箱
+│   │   ├── importer/ / cleanup/ / scheduler/ / tasks/   # ZIP 导入、清理、调度、任务队列
+│   │   ├── services/            # 业务层包（网页与 MCP 共用：common/kbs/documents/retrieval/qa/ingest…）
+│   │   ├── feedback_service/ / tuning_service/ / eval_service/ / monitoring/
+│   │   ├── backup_service/ / runtime_config/ / settings_store/ / sys_config/ / sandbox_config/
+│   │   ├── schemas/ / audit_actions/ / params/ / mdrender/ / mcp_auth/ / middleware/
+│   │   ├── mcp_server/          # MCP 工具定义（security / tools / ...）
+│   │   └── routers/             # REST 路由（按业务域拆分为子包）
+│   ├── data/                    # SQLite 与上传文件（自动生成）
+│   ├── *.env.example / requirements.txt / run.py
+│   ├── *_test.py                # 各功能回归测试（38 个）
+│   └── docs_gen_test.py         # 文档与代码一致性测试
+├── docs/                        # 自动生成的参考文档（接口清单 / 审计动作 / 调参规则，勿手改）
+├── tools/
+│   └── gen_docs.py              # 从代码生成 docs/*.md、刷新部署文档规则表，并校验是否落后于代码
+└── frontend/                    # Vue3 + Vite + 原生 PWA（manifest / sw.js / icons）
+```
+
+### 文档与代码一致性
+
+三份参考文档与部署文档里的调参规则表都由代码生成，不手写：
+
+| 产物 | 数据源（单一来源） |
+| --- | --- |
+| `docs/接口清单.md` | FastAPI 实际注册的 `/api/*` 路由 + `mcp_server/` 的 `@mcp.tool()` 工具 |
+| `docs/审计动作.md` | `backend/app/audit_actions/` 包的 `AUDIT_ACTIONS`（审计日志页的中文标签也走同一字典 `GET /api/audit/actions`） |
+| `docs/调参规则.md` 与《部署与使用文档》7.16 规则表 | `backend/app/tuning_service/common.py` 的 `RULES` 注册表 |
+
+```bash
+python tools/gen_docs.py --write   # 改完代码/规则/审计动作后重新生成
+python tools/gen_docs.py --check   # 只校验（不一致退出码 1；backend/docs_gen_test.py 已包含）
+```
+
+新增审计动作：先在 `audit_actions/actions_*.py` 对应分组登记（动作名 / 中文标签 / 说明 / 分组），再在代码里 `auth.audit(...)`；`docs_gen_test.py` 会静态扫描全部审计调用，漏登记会直接报出动作名。新增调参规则：在 `tuning_service/common.py` 的 `RULES` 加一条并在 `suggestions.py` 的 `suggestions()` 里 `add(...)`，级别不一致同样会被测试拦下。
+
+## 快速开始
+
+> 生产部署、全部参数、升级迁移（含团队知识库版升级 Runbook → 第 11 章）、Docker 与 Docker Compose 部署（第 10 章）、PWA 安装（7.13）、重排序（7.14）、检索评测（7.15）、反馈闭环与调参建议（7.16）、文档原地更新与历史引用保护（7.17）、备份恢复等完整内容见 [部署与使用文档.md](./部署与使用文档.md)。
+
+### 1. 后端
+
+```bash
+cd backend
+python -m pip install -r requirements.txt -i https://mirrors.aliyun.com/pypi/simple/
+
+# 复制配置并按需修改（尤其是 JWT_SECRET）
+cp .env.example .env
+
+# 启动（内网端口 8010；8000 已被本机向量化服务占用）
+# 用 run.py 会从配置读端口，避免用错
+python run.py
+# 或：uvicorn app.main:app --host 0.0.0.0 --port 8010
+```
+
+启动日志会打印 embedding 探测结果，例如：
+`[embedding] model=bge-small-zh-v1.5 dim=512 style=openai url=http://192.168.1.111:8000/v1`
+
+访问 `http://<host>:8010/api/health` 确认。
+
+> 端口约定：**8000 = 本机向量化服务**（192.168.1.111:8000），**8010 = 本后端**。两者可同时运行，互不冲突。如需改端口，改 `.env` 的 `SERVER_PORT`。
+
+### 2. 前端
+
+```bash
+cd frontend
+npm install --registry=https://registry.npmmirror.com
+npm run dev
+```
+
+开发模式默认 5173 端口，已配 `/api` 代理到后端 8010。
+生产构建：`npm run build`，产物 `dist/` 由后端直接托管（`KB_SERVE_FRONTEND=1`，默认开启），浏览器只访问后端 8010 即可；若自己用 Nginx 托管静态文件，记得把 `/api` 与 `/mcp` 转发到后端 8010。
+
+### 3. 手机端 PWA 使用
+
+装到手机主屏后默认**不显示桌面版细侧栏**，通过顶部左侧汉堡按钮拉出抽屉菜单；也支持从屏幕最左缘向右滑动打开、在抽屉内向左滑动关闭。触屏设备统一使用 44～46px 的大点击热区，并适配状态栏安全区；独立窗口下锁定页面缩放，避免误缩小后点不准菜单。模型接口弹窗点「获取模型」后弹出浅色自定义下拉，支持关键字过滤、↑↓/Enter 选择、Esc 或点击外部收起，也可继续手输自定义名称（无匹配时回退显示全部已获取模型）。审计日志与检索评测的召回片段详情不再显示无效的「定位原文」按钮；备份与恢复页的文件树默认折叠，点箭头逐层展开（勾选状态仍默认全选）。
+
+## Docker 部署（镜像已发布）
+
+镜像：`zhujiuhong/kb-mini:latest`
+
+```bash
+cd kb-app
+cp docker.env.example kb.env      # 按注释改：JWT_SECRET / EMBEDDING_BASE_URL / QA_API_KEY / MCP_ALLOWED_HOSTS
+mkdir -p storage
+docker compose pull
+docker compose up -d --no-build  # 用发布镜像；想本地构建改成 --build
+curl -s http://127.0.0.1:8010/api/health
+```
+
+不想用 Compose 也可以 `docker run` 单容器启动（等价参数见文档 10.3）。Docker / Docker Compose 的安装步骤、离线镜像交付、升级与回滚，见 [部署与使用文档.md](./部署与使用文档.md) 第 10 章。
+
+## Embedding 适配说明
+
+当前内网服务：`http://192.168.1.111:8000/v1/embeddings`
+
+适配层做了三件事，换服务基本不用改代码：
+
+1. **认证兼容**：`.env` 里 `EMBEDDING_API_KEY` 留空 → 请求不带 `Authorization` 头（适配当前无认证服务）；填上 → 自动加 `Bearer` 头。
+2. **格式兼容**：自动识别标准 OpenAI 格式（`input` → `data[].embedding`）与私有格式（`texts` → `embeddings`），首次探测后固定。
+3. **维度/模型探测**：`EMBEDDING_DIMENSIONS=0`、`EMBEDDING_MODEL` 留空时自动探测。
+
+**重要**：知识库会记录创建时的 `端点|模型|维度` 指纹。一旦更换 embedding 服务或模型，系统会拒绝查询并提示重建索引——因为入库与查询必须用同一个 embedding，混用会导致检索失效。
+
+## 部署安全说明
+
+- HTTPS/TLS 由你的反向代理负责；本服务只监听内网明文端口。
+- 认证：网页用 JWT（httpOnly cookie），MCP 用 API Token；密码 bcrypt 存储。
+- 用户身份只从凭证解析；REST 与 MCP 共用 `services` 层，所有查询强制带 `user_id`。
+- API Token 明文只在创建时显示一次，数据库只存 SHA-256 哈希，支持吊销。
+- 生产环境务必修改 `JWT_SECRET`，并按需关闭 `ALLOW_REGISTER`。
+
+## MCP 客户端配置示例
+
+在用户界面「API Token」页创建 Token 后：
+
+```json
+{
+  "mcpServers": {
+    "kb-mini": {
+      "type": "streamable-http",
+      "url": "http://你的内网地址:8010/mcp",
+      "headers": { "Authorization": "Bearer 你的Token" }
+    }
+  }
+}
+```
+
+可用工具：`list_knowledge_bases`、`list_documents`、`retrieve`、`get_document`、`get_chunks`、`submit_feedback`。
+
+`retrieve` 响应带 `interaction_id`；模型判断检索结果撑不住回答时，可调 `submit_feedback(interaction_id, rating=-1, reason="not_found", comment="...")` 自动回传（差评必须带原因代码），系统会把它纳入「反馈与调优」页的差评工作台与调参建议。
+
+推荐每次检索后都回传（有用也回 `rating=1`，`answer` 带上最终回答），否则统计里只有负样本。dsh 等 MCP Agent 的完整接入步骤、system prompt 示例，以及不走 MCP 的 REST 方式（`POST /api/feedback/interactions/{interaction_id}`，人工反馈需显式 `source: "user"`）见《部署与使用文档》7.16 第 5 小节。调参建议「一键应用」后的效果验证（前后 14 天反馈 / 召回对比 + A/B 对照，可撤销）同样在 `/feedback` 页查看。
+
+## 许可证
+
+本项目采用 [MIT License](./LICENSE) 开源，可自由使用、修改与分发，需保留版权与许可声明。
