@@ -1,6 +1,9 @@
 """认证相关路由：初始化向导、登录、登出、当前用户、API Token 管理。"""
 from __future__ import annotations
 
+import threading
+import time
+
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
 from .. import auth, permissions, token_scope
@@ -21,6 +24,33 @@ from ..schemas import (
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
+# 登录失败简易限流：单 IP 5 分钟内连续失败 10 次后短暂拒绝，缓解密码爆破。
+_login_failures: dict[str, list[float]] = {}
+_login_fail_lock = threading.Lock()
+LOGIN_FAIL_WINDOW = 300
+LOGIN_FAIL_MAX = 10
+
+
+def _login_throttled(ip: str) -> bool:
+    now = time.monotonic()
+    with _login_fail_lock:
+        hits = [t for t in _login_failures.get(ip, []) if now - t < LOGIN_FAIL_WINDOW]
+        _login_failures[ip] = hits
+        return len(hits) >= LOGIN_FAIL_MAX
+
+
+def _record_login_failure(ip: str) -> None:
+    now = time.monotonic()
+    with _login_fail_lock:
+        hits = [t for t in _login_failures.get(ip, []) if now - t < LOGIN_FAIL_WINDOW]
+        hits.append(now)
+        _login_failures[ip] = hits
+
+
+def _clear_login_failures(ip: str) -> None:
+    with _login_fail_lock:
+        _login_failures.pop(ip, None)
+
 
 @router.get("/status")
 def auth_status():
@@ -30,7 +60,7 @@ def auth_status():
 
 
 @router.post("/init", response_model=UserOut)
-def init_admin(payload: InitIn, response: Response):
+def init_admin(payload: InitIn, response: Response, request: Request):
     """首次启动时创建管理员账号——仅当系统还没有任何用户时允许。"""
     if auth.count_users() > 0:
         raise HTTPException(status_code=409, detail="系统已初始化，不能重复设置管理员")
@@ -47,6 +77,7 @@ def init_admin(payload: InitIn, response: Response):
     token = auth.create_jwt(row["id"], row["username"])
     response.set_cookie(
         key=auth.COOKIE_NAME, value=token, httponly=True, samesite="lax",
+        secure=auth.cookie_secure(request),
         max_age=settings.jwt_expire_hours * 3600, path="/",
     )
     response.headers["X-Access-Token"] = token
@@ -56,9 +87,14 @@ def init_admin(payload: InitIn, response: Response):
 
 @router.post("/login", response_model=UserOut)
 def login(payload: LoginIn, response: Response, request: Request):
-    row = auth.get_user_by_name(payload.username)
     ip = auth.client_ip(request)
+    if _login_throttled(ip):
+        auth.audit(None, "web", "login",
+                   f"username={str(payload.username or '')[:40]} 登录失败超限", ip=ip, status="denied")
+        raise HTTPException(status_code=429, detail="登录尝试过于频繁，请稍后再试")
+    row = auth.get_user_by_name(payload.username)
     if row is None or not auth.verify_password(payload.password, row["password_hash"]):
+        _record_login_failure(ip)
         # 登录失败也记审计（status=denied，action=login），供概览「安全与访问」统计登录失败次数与来源 IP
         auth.audit(row["id"] if row is not None else None, "web", "login",
                    f"username={str(payload.username or '')[:40]} 登录失败", ip=ip, status="denied")
@@ -70,11 +106,13 @@ def login(payload: LoginIn, response: Response, request: Request):
     with get_db() as conn:
         conn.execute("UPDATE users SET last_login_at=datetime('now') WHERE id=?", (row["id"],))
     token = auth.create_jwt(row["id"], row["username"])
+    _clear_login_failures(ip)
     response.set_cookie(
         key=auth.COOKIE_NAME,
         value=token,
         httponly=True,
         samesite="lax",
+        secure=auth.cookie_secure(request),
         max_age=settings.jwt_expire_hours * 3600,
         path="/",
     )
@@ -85,8 +123,8 @@ def login(payload: LoginIn, response: Response, request: Request):
 
 
 @router.post("/logout", response_model=OkOut)
-def logout(response: Response, user=Depends(auth.current_user)):
-    response.delete_cookie(auth.COOKIE_NAME, path="/")
+def logout(response: Response, request: Request, user=Depends(auth.current_user)):
+    response.delete_cookie(auth.COOKIE_NAME, path="/", secure=auth.cookie_secure(request))
     return OkOut()
 
 

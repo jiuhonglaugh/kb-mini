@@ -13,6 +13,7 @@ from .common import (
     _audit_ip,
     _unauthorized,
     clear_audit_channel,
+    cookie_secure,
     effective_channel,
     get_audit_ip,
     set_audit_channel,
@@ -38,6 +39,7 @@ __all__ = [
     "_token_hash", "create_api_token", "resolve_api_token",
     "get_user_by_id", "get_user_by_name", "count_users", "create_user", "require_admin",
     "set_audit_ip", "get_audit_ip", "set_audit_channel", "clear_audit_channel", "effective_channel",
+    "cookie_secure",
     "current_user", "current_user_from_api_token",
     "resolve_ip", "client_ip", "audit",
 ]

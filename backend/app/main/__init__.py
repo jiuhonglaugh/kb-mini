@@ -9,7 +9,7 @@ import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -24,7 +24,7 @@ from ..config import settings
 from ..database import init_db
 from ..mcp_auth import McpAuthMiddleware
 from ..mcp_server import mcp
-from ..middleware import McpSlashMiddleware
+from ..middleware import McpSlashMiddleware, SecurityHeadersMiddleware
 from ..routers import (
     admin_router, audit_router, auth_router, dashboard_router,
     devtools_router, documents_router, eval_router, feedback_router, kb_router, profiles_router,
@@ -40,7 +40,18 @@ from .frontend import (
 )
 from .lifecycle import lifespan, mcp_asgi
 
-app = FastAPI(title=settings.app_name, version="0.1.0", lifespan=lifespan)
+_docs_url = "/docs" if settings.enable_api_docs else None
+_redoc_url = "/redoc" if settings.enable_api_docs else None
+_openapi_url = "/openapi.json" if settings.enable_api_docs else None
+
+app = FastAPI(
+    title=settings.app_name,
+    version="0.1.0",
+    lifespan=lifespan,
+    docs_url=_docs_url,
+    redoc_url=_redoc_url,
+    openapi_url=_openapi_url,
+)
 
 # ===== 统一错误出口 =====
 app.add_exception_handler(RuntimeError, _runtime_error_handler)
@@ -51,13 +62,19 @@ app.add_exception_handler(Exception, _unhandled_error_handler)
 app.add_middleware(McpSlashMiddleware, mcp_path=settings.mcp_path)
 app.add_middleware(McpAuthMiddleware, mcp_path=settings.mcp_path)
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# CORS 仅按显式白名单启用；同源部署保持关闭，绝不回显任意 Origin + allow_credentials
+_cors_origins = [o.strip() for o in settings.cors_allowed_origins.split(",") if o.strip()]
+if _cors_origins:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=_cors_origins,
+        allow_credentials=True,
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type"],
+    )
+
+# 最外层：所有响应（含静态页、401、CORS 预检）统一带安全响应头
+app.add_middleware(SecurityHeadersMiddleware)
 
 app.include_router(auth_router.router)
 app.include_router(kb_router.router)
@@ -84,6 +101,15 @@ def health():
         ),
         "qa_enabled": settings.qa_enabled,
     }
+
+
+# 关闭文档时显式返回 404，避免被 SPA history fallback 兜成 200 首页
+if not settings.enable_api_docs:
+    @app.get("/docs", include_in_schema=False)
+    @app.get("/redoc", include_in_schema=False)
+    @app.get("/openapi.json", include_in_schema=False)
+    def _api_docs_disabled():
+        raise HTTPException(status_code=404, detail="API 文档未开放")
 
 
 # 挂载 MCP（Streamable HTTP）。子应用内部路径设为 "/"，故外部 /mcp 即端点。

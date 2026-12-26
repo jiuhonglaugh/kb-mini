@@ -66,4 +66,4 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
 # 启动时确保数据子目录存在（宿主机 storage 为空时也能直接跑），再 exec 启动服务。
 # 端口固定 8010，与 EXPOSE、compose 的 ports 映射一致。
 # 如需改端口，需同时改这里、EXPOSE 和 compose 的 ports。
-CMD ["sh", "-c", "mkdir -p /app/data/config /app/data/uploads /app/data/backups && exec uvicorn app.main:app --host 0.0.0.0 --port 8010"]
+CMD ["sh", "-c", "mkdir -p /app/data/config /app/data/uploads /app/data/backups && exec uvicorn app.main:app --host 0.0.0.0 --port 8010 --no-server-header"]

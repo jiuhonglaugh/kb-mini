@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+from .security_headers import SecurityHeadersMiddleware
 from .slash import McpSlashMiddleware
 
-__all__ = ["McpSlashMiddleware"]
+__all__ = ["McpSlashMiddleware", "SecurityHeadersMiddleware"]

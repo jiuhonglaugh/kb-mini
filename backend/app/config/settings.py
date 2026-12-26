@@ -110,6 +110,17 @@ class Settings(BaseSettings):
     # 8000 已被本机向量化服务占用，后端改用 8010
     server_port: int = 8010
 
+    # ---- 安全加固 ----
+    # CORS 来源白名单（逗号分隔，精确匹配；默认空 = 不注册 CORS 中间件，同源部署无需跨域）。
+    # 若确实需要跨域，显式列来源，例如 CORS_ALLOWED_ORIGINS=https://kb-mini.example.com:6060
+    cors_allowed_origins: str = ""
+    # 是否开放 /docs、/redoc、/openapi.json；默认 False 避免公网暴露完整 API 蓝图
+    enable_api_docs: bool = False
+    # 会话 Cookie Secure 属性：auto（按请求是否 HTTPS 或 X-Forwarded-Proto 自动决定，默认）、true、false
+    cookie_secure: str = "auto"
+    # HSTS max-age（秒）；仅 HTTPS 请求下发，设 0 关闭
+    hsts_max_age: int = 31536000
+
     @property
     def embedding_headers(self) -> dict[str, str]:
         """按是否配置 key 决定是否带认证头——这是兼容两种模式的核心。

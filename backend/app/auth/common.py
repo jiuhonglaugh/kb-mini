@@ -9,6 +9,23 @@ from fastapi import HTTPException, status
 COOKIE_NAME = "kb_session"
 TOKEN_PREFIX = "kbk_"
 
+
+def cookie_secure(request) -> bool:
+    """按配置决定会话 Cookie 是否带 Secure 属性。
+
+    auto（默认）：请求本身是 HTTPS，或反代透传 X-Forwarded-Proto: https 时为 True；
+    本机 http://127.0.0.1:8010 直连开发时为 False，避免登录后 Cookie 被浏览器丢弃。
+    """
+    from ..config import settings
+
+    mode = str(settings.cookie_secure or "auto").strip().lower()
+    if mode == "true":
+        return True
+    if mode == "false":
+        return False
+    proto = str(request.headers.get("x-forwarded-proto") or "").split(",")[0].strip().lower()
+    return request.url.scheme == "https" or proto == "https"
+
 # 用户行以 dict 形式在层间传递（由 sqlite3.Row 转换而来）
 UserRow = dict[str, Any]
 

@@ -1,0 +1,68 @@
+"""统一下发安全响应头（纯 ASGI 中间件，兼容流式响应与 MCP）。
+
+- 默认下发 X-Content-Type-Options / X-Frame-Options / Referrer-Policy /
+  Permissions-Policy / Content-Security-Policy。
+- HSTS 仅在 HTTPS（或反代 X-Forwarded-Proto: https）请求上下发，避免本机 HTTP 误缓存。
+- Server: uvicorn 由 ASGI 服务器层添加，需在 run.py / Dockerfile 加 --no-server-header。
+"""
+from __future__ import annotations
+
+from ..config import settings
+
+CSP = (
+    "default-src 'self'; "
+    "script-src 'self'; "
+    "style-src 'self'; "
+    "img-src 'self' data: blob:; "
+    "font-src 'self' data:; "
+    "connect-src 'self'; "
+    "worker-src 'self'; "
+    "frame-ancestors 'none'; "
+    "base-uri 'self'; "
+    "object-src 'none'; "
+    "form-action 'self'"
+)
+
+
+def _is_https(scope: dict) -> bool:
+    if scope.get("scheme") == "https":
+        return True
+    for k, v in scope.get("headers") or []:
+        if k.lower() == b"x-forwarded-proto":
+            return v.decode("latin-1").split(",")[0].strip().lower() == "https"
+    return False
+
+
+class SecurityHeadersMiddleware:
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+
+        https = _is_https(scope)
+        extra = [
+            (b"x-content-type-options", b"nosniff"),
+            (b"x-frame-options", b"DENY"),
+            (b"referrer-policy", b"no-referrer"),
+            (b"permissions-policy", b"geolocation=(), camera=(), microphone=()"),
+            (b"content-security-policy", CSP.encode("ascii")),
+        ]
+        if https and settings.hsts_max_age > 0:
+            extra.append(
+                (b"strict-transport-security",
+                 f"max-age={settings.hsts_max_age}; includeSubDomains".encode("ascii"))
+            )
+
+        async def send_with_headers(message):
+            if message["type"] == "http.response.start":
+                headers = message.setdefault("headers", [])
+                existing = {k.lower() for k, _ in headers}
+                for k, v in extra:
+                    if k not in existing:
+                        headers.append((k, v))
+            await send(message)
+
+        await self.app(scope, receive, send_with_headers)
