@@ -109,7 +109,7 @@ npm run dev
 ```
 
 开发模式默认 5173 端口，已配 `/api` 代理到后端 8010。
-生产构建：`npm run build`，产物 `dist/` 由后端直接托管（`KB_SERVE_FRONTEND=1`，默认开启），浏览器只访问后端 8010 即可；若自己用 Nginx 托管静态文件，记得把 `/api` 与 `/mcp` 转发到后端 8010。
+生产构建：`npm run build`，产物 `dist/` 由后端直接托管（`KB_SERVE_FRONTEND=1`，默认开启），浏览器只访问后端 8010 即可；若自己用 Nginx 托管静态文件，记得把 `/api` 与 `/mcp` 转发到后端 8010。PWA 二进制图标以 base64 文本保存在 `tools/pwa_icons.b64.json`，首次构建前执行 `python tools/gen_pwa_icons.py` 还原到 `frontend/public/`。
 
 ### 3. 手机端 PWA 使用
 
