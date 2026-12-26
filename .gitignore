@@ -38,3 +38,8 @@ _tmp_*
 
 # 文档修订前的旧备份（历史对照用，不再入库）
 *.md.bak-*
+
+# PWA 图标二进制文件（由 tools/gen_pwa_icons.py 从 pwa_icons.b64.json 还原）
+frontend/public/favicon.ico
+frontend/public/favicon.miora
+frontend/public/icons/*.png
