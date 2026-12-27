@@ -113,6 +113,13 @@ def is_out_of_scope(row: dict) -> bool:
     return bool(codes) and all(c in NON_QUALITY_REASONS for c in codes)
 
 
+# SQL 片段：排除「仅库外问题」的反馈（与 is_out_of_scope 同口径，供调参等 SQL 聚合复用）。
+# 仅当 reason 非空且去掉 out_of_scope 后没有其它有效原因时才排除；带其它原因的混合反馈仍按差评统计。
+NOT_OUT_OF_SCOPE_SQL = (
+    "(COALESCE(reason,'')='' OR TRIM(REPLACE(REPLACE(COALESCE(reason,''),'out_of_scope',''),',','')) <> '')"
+)
+
+
 def reasons_catalog() -> list[dict]:
     return [{"code": k, "label": v} for k, v in REASONS.items()]
 

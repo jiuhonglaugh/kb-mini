@@ -290,6 +290,7 @@ const applied = reactive({ ...filters, date_from: '', date_to: '' })
 const ACTION_FALLBACK = {
   qa_feedback: '提交/撤回反馈',
   feedback_handle: '处理反馈',
+  feedback_reclassify: '改判反馈',
   feedback_to_eval: '差评转评测用例',
   tuning_apply: '应用调参建议',
   doc_update: '更新文档内容',

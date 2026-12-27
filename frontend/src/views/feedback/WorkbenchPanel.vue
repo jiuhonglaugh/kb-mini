@@ -45,7 +45,7 @@
             <th>召回</th>
             <th style="width:86px">状态</th>
             <th>时间</th>
-            <th style="width:186px">操作</th>
+            <th style="width:232px">操作</th>
           </tr>
         </thead>
         <tbody>
@@ -89,6 +89,7 @@
             <td class="ops">
               <button class="ghost tiny" @click="openFbDetail(f)">详情</button>
               <button class="ghost tiny" title="用这个问题创建一条评测用例" @click="openConv(f)">转用例</button>
+              <button class="ghost tiny" title="人工改判评分/原因（如把误判为库外的问题改回 not_found）" @click="openReclassify(f)">改判</button>
               <button class="ghost tiny" @click="toggleHandled(f)">{{ f.handled ? '恢复' : '标记处理' }}</button>
             </td>
           </tr>
@@ -111,7 +112,7 @@ import { score as fmtScore, time as fmtTime } from '../../utils/format'
 
 const {
   filters, list, total, page, pageSize, totalPages, loading, reasons, kbs,
-  loadList, openFbDetail, openConv, toggleHandled,
+  loadList, openFbDetail, openConv, toggleHandled, openReclassify,
 } = useFb()
 </script>
 

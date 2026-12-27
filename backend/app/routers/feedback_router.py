@@ -74,6 +74,12 @@ def set_feedback_handled(feedback_id: int, payload: dict, user=Depends(auth.curr
     return {"ok": True, "feedback": feedback_service.set_handled(feedback_id, handled, user)}
 
 
+@router.post("/feedback/{feedback_id}/reclassify")
+def reclassify_feedback(feedback_id: int, payload: dict, user=Depends(auth.current_user)):
+    """人工改判反馈的评分/原因（修正模型误判，如把误判为库外的差评改回 not_found）。"""
+    return {"ok": True, "feedback": feedback_service.reclassify_feedback(feedback_id, payload, user)}
+
+
 # ---------- 调参建议 ----------
 @router.get("/tuning")
 def tuning_overview(scope: str | None = None, days: int | None = None,

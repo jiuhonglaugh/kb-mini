@@ -51,6 +51,7 @@ from .stats import (
 from .write import (
     _snapshot_from_qa,
     mark_linked,
+    reclassify_feedback,
     set_handled,
     submit_feedback,
     submit_interaction_feedback,
@@ -74,6 +75,7 @@ __all__ = [
     "reason_labels",
     "reasons_catalog",
     "recent_negative",
+    "reclassify_feedback",
     "set_handled",
     "submit_feedback",
     "submit_interaction_feedback",

@@ -5,7 +5,17 @@ from fastapi import HTTPException
 
 from .. import auth, permissions
 from ..database import get_db
-from .common import MAX_ANSWER, _feedback_out, _low_line, _validate_payload, compute_cause
+from .common import (
+    MAX_ANSWER,
+    MAX_COMMENT,
+    NON_QUALITY_REASONS,
+    _feedback_out,
+    _low_line,
+    _validate_payload,
+    compute_cause,
+    normalize_reasons,
+    reason_codes,
+)
 
 
 # ---------------------------------------------------------------- 写路径
@@ -144,6 +154,21 @@ def withdraw_feedback(qa_id: int, user: dict) -> None:
     auth.audit(uid, "web", "qa_feedback", f"qa={qa_id} withdraw")
 
 
+def _can_manage_feedback(row: dict, user: dict) -> bool:
+    """反馈人本人、对所属库有 manage 权限者、管理员。"""
+    uid = int(user["id"])
+    if int(row["user_id"]) == uid or bool(user.get("is_admin")):
+        return True
+    kb_id = int(row["kb_id"] or 0)
+    if kb_id > 0:
+        try:
+            permissions.require_kb_access(uid, kb_id, "manage")
+            return True
+        except HTTPException:
+            return False
+    return False
+
+
 def set_handled(feedback_id: int, handled: bool, user: dict) -> dict:
     """标记差评已处理 / 恢复待处理：反馈人本人、对所属库有 manage 权限者、管理员。"""
     uid = int(user["id"])
@@ -151,14 +176,7 @@ def set_handled(feedback_id: int, handled: bool, user: dict) -> dict:
         row = conn.execute("SELECT * FROM feedback WHERE id=?", (feedback_id,)).fetchone()
     if row is None:
         raise HTTPException(status_code=404, detail="反馈不存在")
-    allowed = int(row["user_id"]) == uid or bool(user.get("is_admin"))
-    if not allowed and int(row["kb_id"] or 0) > 0:
-        try:
-            permissions.require_kb_access(uid, int(row["kb_id"]), "manage")
-            allowed = True
-        except HTTPException:
-            allowed = False
-    if not allowed:
+    if not _can_manage_feedback(dict(row), user):
         raise HTTPException(status_code=403, detail="无权处理该反馈")
     flag = 1 if handled else 0
     with get_db() as conn:
@@ -170,6 +188,60 @@ def set_handled(feedback_id: int, handled: bool, user: dict) -> dict:
         )
         out = _feedback_out(dict(conn.execute("SELECT * FROM feedback WHERE id=?", (feedback_id,)).fetchone()))
     auth.audit(uid, "web", "feedback_handle", f"feedback={feedback_id} handled={flag}")
+    return out
+
+
+def reclassify_feedback(feedback_id: int, payload: dict, user: dict) -> dict:
+    """人工改判反馈：修正模型或用户的错误归因（如把误判为库外的问题改回 not_found）。
+
+    payload: rating（1 / -1，缺省沿用原值）、reason（rating=-1 时必填）、comment（可选）。
+    改判成真实差评（rating=-1 且原因不全是 out_of_scope）时重置为待处理，重新进入差评工作台与调参统计。
+    """
+    payload = payload or {}
+    uid = int(user["id"])
+    with get_db() as conn:
+        row = conn.execute("SELECT * FROM feedback WHERE id=?", (feedback_id,)).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="反馈不存在")
+    cur = dict(row)
+    if not _can_manage_feedback(cur, user):
+        raise HTTPException(status_code=403, detail="无权改判该反馈")
+    try:
+        rating = int(payload["rating"]) if payload.get("rating") is not None else int(cur["rating"])
+    except (TypeError, ValueError):
+        rating = int(cur["rating"])
+    if rating not in (1, -1):
+        raise HTTPException(status_code=400, detail="rating 仅支持 1（好评）或 -1（差评）")
+    if rating == -1:
+        codes = normalize_reasons(payload.get("reason", cur.get("reason")))
+        if not codes:
+            raise HTTPException(status_code=400, detail="请至少选择一个差评原因")
+        reason = ",".join(codes)
+    else:
+        codes, reason = [], ""
+    comment = str(payload.get("comment", cur.get("comment") or "")).strip()
+    if len(comment) > MAX_COMMENT:
+        raise HTTPException(status_code=400, detail=f"备注最多 {MAX_COMMENT} 字")
+    is_quality_neg = rating == -1 and not all(c in NON_QUALITY_REASONS for c in codes)
+    with get_db() as conn:
+        if is_quality_neg:
+            # 改判回真实差评：重置处理状态，重新进入待处理清单
+            conn.execute(
+                """UPDATE feedback SET rating=?, reason=?, comment=?,
+                          handled=0, handled_by=0, handled_at=NULL, updated_at=datetime('now')
+                   WHERE id=?""",
+                (rating, reason, comment, feedback_id),
+            )
+        else:
+            conn.execute(
+                "UPDATE feedback SET rating=?, reason=?, comment=?, updated_at=datetime('now') WHERE id=?",
+                (rating, reason, comment, feedback_id),
+            )
+        out = _feedback_out(dict(conn.execute("SELECT * FROM feedback WHERE id=?", (feedback_id,)).fetchone()))
+    auth.audit(
+        uid, "web", "feedback_reclassify",
+        f"feedback={feedback_id} {cur['rating']}:{cur.get('reason') or '-'} -> {rating}:{reason or '-'}",
+    )
     return out
 
 

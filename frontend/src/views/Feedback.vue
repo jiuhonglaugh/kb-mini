@@ -45,6 +45,7 @@
 
     <FeedbackDetailModal />
     <ConvertModal />
+    <ReclassifyModal />
   </div>
 </template>
 
@@ -63,6 +64,7 @@ import WorkbenchPanel from './feedback/WorkbenchPanel.vue'
 import TuningPanel from './feedback/TuningPanel.vue'
 import FeedbackDetailModal from './feedback/FeedbackDetailModal.vue'
 import ConvertModal from './feedback/ConvertModal.vue'
+import ReclassifyModal from './feedback/ReclassifyModal.vue'
 
 const route = useRoute()
 const core = useFeedbackCore()

@@ -29,6 +29,36 @@ export function useFeedbackWorkbench(core) {
     conv.dataset_id > 0 && (conv.doc_ids.length > 0 || !!conv.expected_kw.trim())
   )
 
+  // 人工改判弹窗（修正模型把库内问题误判为库外，或其它归因错误）
+  const rc = reactive({ open: false, fb: null, rating: -1, reason: [], comment: '', saving: false })
+  const canReclassify = computed(() => rc.rating === 1 || rc.reason.length > 0)
+
+  function openReclassify(f) {
+    Object.assign(rc, {
+      open: true, fb: f, rating: f.rating === 1 ? 1 : -1,
+      reason: [...(f.reason || [])], comment: f.comment || '', saving: false,
+    })
+  }
+  function closeReclassify() { rc.open = false; rc.fb = null }
+  function toggleRcReason(code) {
+    const i = rc.reason.indexOf(code)
+    if (i >= 0) rc.reason.splice(i, 1)
+    else rc.reason.push(code)
+  }
+  async function doReclassify() {
+    if (!rc.open || !rc.fb || rc.saving || !canReclassify.value) return
+    rc.saving = true
+    try {
+      await post(`/api/feedback/${rc.fb.id}/reclassify`, {
+        rating: rc.rating, reason: rc.reason.join(','), comment: rc.comment.trim(),
+      })
+      toast('已保存改判', 'success')
+      closeReclassify()
+      await Promise.all([loadList(page.value), core.loadSummary()])
+    } catch { /* api 已弹提示 */ }
+    finally { rc.saving = false }
+  }
+
   async function loadList(p) {
     if (p) page.value = p
     const r = await get('/api/feedback', {
@@ -108,6 +138,8 @@ export function useFeedbackWorkbench(core) {
   return {
     filters, list, total, page, pageSize, totalPages,
     detailFb, conv, convDocs, myDatasets, canConvert,
+    rc, canReclassify,
     loadList, openFbDetail, gotoHistory, toggleHandled, openConv, closeConv, doConvert,
+    openReclassify, closeReclassify, toggleRcReason, doReclassify,
   }
 }

@@ -7,6 +7,7 @@ from fastapi import HTTPException
 
 from .. import auth, permissions, services
 from ..database import get_db
+from ..feedback_service.common import NOT_OUT_OF_SCOPE_SQL
 from .common import (
     ALLOWED_CHANGES,
     VERDICT_LABELS,
@@ -34,7 +35,7 @@ def _window_metrics(conn, kb_id: int, start: str | None, end: str | None) -> dic
         params.append(end)
     f = conn.execute(
         f"SELECT COUNT(*) AS total, SUM(CASE WHEN rating=1 THEN 1 ELSE 0 END) AS up "
-        f"FROM feedback WHERE {cond} AND (reason IS NULL OR reason NOT LIKE '%out_of_scope%')", params,
+        f"FROM feedback WHERE {cond} AND {NOT_OUT_OF_SCOPE_SQL}", params,
     ).fetchone()
     total = int(f["total"] or 0)
     up = int(f["up"] or 0)
