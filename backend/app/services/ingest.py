@@ -19,7 +19,7 @@ from ..config import UPLOAD_DIR, settings
 from ..database import get_db
 
 from .kbs import get_kb
-from .documents import _index_document, add_document
+from .documents import _index_document, add_document, find_document_by_name
 
 
 # ==================== 批量重建（后台任务）====================
@@ -98,10 +98,11 @@ def batch_reindex(task, docs: list[dict], remove_blank_lines: bool = False,
 
 # ==================== 批量入库（后台任务）====================
 def batch_ingest(task, kb_id: int, files: list[tuple[str, bytes]], remove_blank_lines: bool = False,
-                 method_id_override: str | None = None) -> None:
+                 method_id_override: str | None = None, overwrite: bool = False) -> None:
     """在后台线程里逐个文件入库，并实时更新任务进度。
 
     files: [(filename, content_bytes), ...]
+    overwrite: True 时同名文档覆盖更新原文档内容（保留 doc_id）；False 时同名按失败跳过。
     """
     from .. import tasks as taskmod
 
@@ -126,12 +127,16 @@ def batch_ingest(task, kb_id: int, files: list[tuple[str, bytes]], remove_blank_
             taskmod.update(task, file_progress=(done / total) if total else 1.0)
 
         try:
+            was_update = bool(overwrite and find_document_by_name(task.owner_id, kb_id, filename))
             doc = add_document(
                 task.owner_id, kb_id, filename, content, progress_cb=cb,
                 remove_blank_lines=remove_blank_lines, method_id_override=method_id_override,
-                stop_check=lambda: taskmod.is_cancelled(task),
+                stop_check=lambda: taskmod.is_cancelled(task), overwrite=overwrite,
             )
-            results.append({"filename": filename, "status": "ok", "doc_id": doc["id"]})
+            results.append({
+                "filename": filename, "status": "ok", "doc_id": doc["id"],
+                **({"updated": True} if was_update else {}),
+            })
         except (embedding.EmbeddingCancelled, taskmod.TaskCancelled):
             cancelled = True
             break
@@ -155,10 +160,12 @@ def batch_ingest(task, kb_id: int, files: list[tuple[str, bytes]], remove_blank_
             results=results,
         )
     else:
+        updated = sum(1 for r in results if r.get("updated"))
+        note = f"（其中覆盖更新 {updated} 个同名文档）" if updated else ""
         taskmod.update(
             task,
             status="done",
-            message=f"完成：成功 {ok}/{len(files)} 个文件" + (f"，失败 {failed} 个" if failed else ""),
+            message=f"完成：成功 {ok}/{len(files)} 个文件{note}" + (f"，失败 {failed} 个" if failed else ""),
             current_file="",
             results=results,
         )

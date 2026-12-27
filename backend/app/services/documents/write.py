@@ -16,30 +16,108 @@ from .indexing import _index_document
 from .query import get_document
 
 
+def _same_name_doc(owner: int, kb_id: int, filename: str):
+    """同一知识库内按展示文件名精确匹配已有文档（同名只认一条，历史脏数据取最早那条）。"""
+    with get_db() as conn:
+        return conn.execute(
+            "SELECT id, filename, file_hash, status FROM documents "
+            "WHERE kb_id=? AND user_id=? AND filename=? ORDER BY id LIMIT 1",
+            (kb_id, owner, filename),
+        ).fetchone()
+
+
+def find_document_by_name(user_id: int, kb_id: int, filename: str) -> dict | None:
+    """按文件名查询目标知识库里是否已有同名文档（供上传前同名检测 / 覆盖更新判断）。"""
+    owner = permissions.kb_owner_id(user_id, kb_id)
+    row = _same_name_doc(owner, kb_id, filename)
+    if row is None:
+        return None
+    with get_db() as conn:
+        full = conn.execute(
+            "SELECT id, filename, status, chunk_count FROM documents WHERE id=?",
+            (row["id"],),
+        ).fetchone()
+    return dict(full) if full else None
+
+
+def find_name_conflicts(user_id: int, kb_id: int, names: list[str]) -> list[dict]:
+    """批量检测同名文档：返回与知识库已有文档重名的清单 [{filename, doc_id, chunk_count}]。"""
+    permissions.require_kb_access(user_id, kb_id, "edit")
+    owner = permissions.kb_owner_id(user_id, kb_id)
+    conflicts, seen = [], set()
+    for name in names:
+        name = (name or "").strip()
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        row = _same_name_doc(owner, kb_id, name)
+        if row is not None:
+            with get_db() as conn:
+                cnt = conn.execute(
+                    "SELECT chunk_count, status FROM documents WHERE id=?", (row["id"],)
+                ).fetchone()
+            conflicts.append({
+                "filename": name, "doc_id": int(row["id"]),
+                "chunk_count": int(cnt["chunk_count"] if cnt else 0),
+                "status": str(cnt["status"] if cnt else ""),
+            })
+    return conflicts
+
+
 def add_document(
     user_id: int, kb_id: int, filename: str, content_bytes: bytes,
     progress_cb=None, remove_blank_lines: bool = False,
     method_id_override: str | None = None,
     method_map_override: dict | None = None,
     stop_check=None,
+    overwrite: bool = False,
 ) -> dict:
+    """新增文档（落盘 + 去重 + 索引）。
+
+    overwrite=False：同一知识库内按内容 hash 与文件名双重去重，重名 / 重复内容直接 409；
+    overwrite=True：遇到同名文档时改为覆盖更新原文档内容（保留 doc_id，等同「更新内容」）。
+    """
     kb = get_kb(user_id, kb_id)
     permissions.require_kb_access(user_id, kb_id, "edit")
     check_kb_fingerprint(user_id, kb_id)
     owner = int(kb["user_id"])  # 团队库的数据归属统一记为库创建者
 
     file_hash = hashlib.md5(content_bytes).hexdigest()
-    # 同一知识库内按 hash 去重
+    # 同一知识库内按文件名 + 内容 hash 去重（同名文档不允许并存）
     with get_db() as conn:
+        same = conn.execute(
+            "SELECT id, filename, file_hash, status FROM documents "
+            "WHERE kb_id=? AND user_id=? AND filename=? ORDER BY id LIMIT 1",
+            (kb_id, owner, filename),
+        ).fetchone()
         dup = conn.execute(
-            "SELECT id FROM documents WHERE kb_id=? AND user_id=? AND file_hash=?",
+            "SELECT id, filename FROM documents WHERE kb_id=? AND user_id=? AND file_hash=?",
             (kb_id, owner, file_hash),
         ).fetchone()
-        if dup:
+    if same is not None:
+        if not overwrite:
+            if same["file_hash"] == file_hash:
+                raise HTTPException(
+                    status_code=409,
+                    detail="该文档已存在（内容相同），无需重复上传；如需替换原文档请使用文档行的「更新内容」",
+                )
             raise HTTPException(
                 status_code=409,
-                detail="该文档已存在（内容相同），无需重复上传；如需替换原文档请使用文档行的「更新内容」",
+                detail=f"知识库内已存在同名文档「{filename}」，不能重复上传；如需替换请使用该文档行的「更新内容」，或先删除原文档后再上传",
             )
+        if same["file_hash"] == file_hash:
+            # 幂等：内容与同名原文档完全一致，直接返回原文档，不重建索引
+            return get_document(user_id, int(same["id"]))
+        return replace_document_content(
+            user_id, int(same["id"]), filename, content_bytes,
+            remove_blank_lines=remove_blank_lines,
+        )
+    if dup is not None:
+        raise HTTPException(
+            status_code=409,
+            detail="该文档已存在（内容相同），无需重复上传；如需替换原文档请使用文档行的「更新内容」",
+        )
+    with get_db() as conn:
         cur = conn.execute(
             """INSERT INTO documents(user_id, kb_id, filename, file_path, file_hash, status)
                VALUES(?,?,?,?,?,'pending')""",
@@ -105,15 +183,28 @@ def replace_document_content(
         ).fetchone()
     if dup is not None:
         raise HTTPException(status_code=409, detail=f"知识库内已有内容相同的文档「{dup['filename']}」")
-    safe_name = Path(filename or doc["filename"]).name or doc["filename"]
+    # 展示名保留目录层级（ZIP 导入文档如「产品/手册.md」）；磁盘文件只取末级文件名
+    display_name = (filename or "").strip() or doc["filename"]
+    disk_name = Path(display_name).name or display_name
+    if display_name != doc["filename"]:
+        with get_db() as conn:
+            clash = conn.execute(
+                "SELECT id FROM documents WHERE kb_id=? AND user_id=? AND filename=? AND id<>? LIMIT 1",
+                (kb_id, owner, display_name, doc_id),
+            ).fetchone()
+        if clash is not None:
+            raise HTTPException(
+                status_code=409,
+                detail=f"知识库内已存在同名文档「{display_name}」，请更换文件名或先删除原文档后再更新",
+            )
     doc_dir = UPLOAD_DIR / str(owner) / str(kb_id) / str(doc_id)
     doc_dir.mkdir(parents=True, exist_ok=True)
-    new_path = doc_dir / safe_name
+    new_path = doc_dir / disk_name
     old_path = Path(doc["file_path"]) if doc["file_path"] else None
     # 同路径覆盖前把旧文件挪到备份名；若新文件名不同，旧文件也先改名腾位（避免同名文件被覆盖）
     backup = None
     if new_path.exists():
-        backup = new_path.with_name(f".{safe_name}.bak-{uuid.uuid4().hex[:8]}")
+        backup = new_path.with_name(f".{disk_name}.bak-{uuid.uuid4().hex[:8]}")
         try:
             new_path.replace(backup)
         except OSError:
@@ -131,7 +222,7 @@ def replace_document_content(
     with get_db() as conn:
         conn.execute(
             "UPDATE documents SET filename=?, file_hash=?, status='pending', error='' WHERE id=? AND user_id=?",
-            (safe_name, file_hash, doc_id, owner),
+            (display_name, file_hash, doc_id, owner),
         )
     try:
         _index_document(owner, kb_id, doc_id, str(new_path), kb, remove_blank_lines=remove_blank_lines)

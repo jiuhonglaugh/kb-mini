@@ -33,7 +33,7 @@ from .kbs import (
 # documents（文档与索引）
 from .documents import (
     _index_document, _reindex_worker, _resolve_and_run_parse, add_document, affected_documents, delete_document,
-    edit_chunk, eval_case_doc_refs, get_chunks, get_chunks_paged, get_document,
+    edit_chunk, eval_case_doc_refs, find_document_by_name, find_name_conflicts, get_chunks, get_chunks_paged, get_document,
     list_document_ids, list_documents, list_documents_paged, reindex_document,
     reindex_document_async, replace_document_content,
 )
@@ -118,6 +118,8 @@ __all__ = [
     "edit_chunk",
     "eval_case_doc_refs",
     "file_type_of",
+    "find_document_by_name",
+    "find_name_conflicts",
     "get_chunk_method",
     "get_chunks",
     "get_chunks_paged",

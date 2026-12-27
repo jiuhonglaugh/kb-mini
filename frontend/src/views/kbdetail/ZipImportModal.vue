@@ -37,10 +37,21 @@
           </div>
 
           <p class="zip-support">
-            支持 PDF / DOCX / Markdown / TXT / CSV / JSON / HTML 等常见格式；自动忽略 <code>__MACOSX</code>、系统隐藏文件与不支持的类型，并按内容哈希去重。
+            支持 PDF / DOCX / Markdown / TXT / CSV / JSON / HTML 等常见格式；自动忽略 <code>__MACOSX</code>、系统隐藏文件与不支持的类型，并按文件名与内容哈希去重。
           </p>
 
           <div class="zip-opts">
+            <div class="zip-opt" :class="{ on: zipOverwrite }">
+              <label class="zip-opt-head">
+                <input type="checkbox" v-model="zipOverwrite" />
+                <span class="zip-opt-title">覆盖更新知识库里的同名文档</span>
+              </label>
+              <div class="zip-opt-desc">
+                <b>勾选</b>：压缩包内与已有文档同名的文件会替换原文档内容并重新切块向量化，文档 ID、历史问答来源与评测引用保持不变。<br />
+                <b>不勾选</b>：同名文件不会重复入库，会在结果里列明失败原因（知识库内已存在同名文档）。
+              </div>
+            </div>
+
             <div class="zip-opt" :class="{ on: zipIncludePath }">
               <label class="zip-opt-head">
                 <input type="checkbox" v-model="zipIncludePath" />
@@ -111,6 +122,7 @@ const zipDragging = ref(false)
 const zipIncludePath = ref(true)
 const zipStripRoot = ref(true)
 const zipRemoveBlank = ref(false)
+const zipOverwrite = ref(false)
 
 function open() {
   if (!canEdit.value) {
@@ -165,6 +177,7 @@ async function submitZipImport() {
   form.append('include_path', zipIncludePath.value ? '1' : '0')
   form.append('strip_root', zipStripRoot.value ? '1' : '0')
   form.append('remove_blank_lines', zipRemoveBlank.value ? '1' : '0')
+  form.append('overwrite', zipOverwrite.value ? '1' : '0')
   uploading.value = true
   try {
     const res = await post(`/api/kbs/${ctx.kbId}/import/zip`, form)

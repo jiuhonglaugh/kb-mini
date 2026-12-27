@@ -20,14 +20,14 @@ from .query import (
     list_documents_paged,
 )
 from .indexing import _index_document, _resolve_and_run_parse, affected_documents
-from .write import add_document, replace_document_content
+from .write import add_document, find_document_by_name, find_name_conflicts, replace_document_content
 from .reindex import _reindex_worker, reindex_document, reindex_document_async
 from .ops import delete_document, edit_chunk, eval_case_doc_refs
 
 __all__ = [
     "list_document_ids", "list_documents", "list_documents_paged", "get_document",
     "get_chunks", "get_chunks_paged",
-    "add_document", "replace_document_content",
+    "add_document", "replace_document_content", "find_document_by_name", "find_name_conflicts",
     "_resolve_and_run_parse", "_index_document", "affected_documents",
     "reindex_document", "_reindex_worker", "reindex_document_async",
     "edit_chunk", "eval_case_doc_refs", "delete_document",

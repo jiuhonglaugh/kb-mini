@@ -11,7 +11,7 @@
             >
               <div class="drop-icon">⬆</div>
               <div class="drop-main">点击选择文件，或将文件拖拽到此处</div>
-              <div class="drop-sub">支持 PDF / DOCX / Markdown / TXT，可多选批量上传；替换已有文档请用行内的「更新内容」</div>
+              <div class="drop-sub">支持 PDF / DOCX / Markdown / TXT，可多选批量上传；同名文档上传时会确认是否覆盖更新</div>
             </div>
             <div class="import-bar">
               <span class="hint">飞书 / 语雀 / Confluence 导出的压缩包可整包导入，自动保留目录层级</span>

@@ -1,5 +1,5 @@
 import { ref, onBeforeUnmount } from 'vue'
-import { get, post, toast, askOptionConfirm } from '../../api'
+import { get, post, toast, askOptionConfirm, askConfirm } from '../../api'
 
 // 知识库详情：文件选择 / 拖拽 / 批量上传入库任务轮询与停止
 export function useKbUpload(kbId, { loadDocs, reloadKb }) {
@@ -23,11 +23,34 @@ export function useKbUpload(kbId, { loadDocs, reloadKb }) {
       '上传文件', '开始上传', '去除文档中的空行（合并连续空行，减少空白块）', false,
     )
     if (!ans.ok) return
+    // 同名检测：库内已有同名文档，或本次选了多个同名文件 → 明确确认是否覆盖更新原文档
+    const names = pendingFiles.value.map(f => f.name)
+    const dupNames = [...new Set(names.filter((n, i) => names.indexOf(n) !== i))]
+    let conflicts = []
+    try {
+      const r = await post(`/api/kbs/${kbId}/documents/name-conflicts`, { names: [...new Set(names)] }, { silent: true })
+      conflicts = r?.conflicts || []
+    } catch (e) {
+      toast(e?.message || '同名文档检测失败，请稍后重试', 'error')
+      return
+    }
+    const sameNames = [...new Set([...conflicts.map(c => c.filename), ...dupNames])]
+    let overwrite = false
+    if (sameNames.length) {
+      const shown = sameNames.slice(0, 5).join('、') + (sameNames.length > 5 ? ` 等 ${sameNames.length} 个` : '')
+      const go = await askConfirm(
+        `检测到同名文档：${shown}。覆盖更新会替换原文档内容并重新切块向量化，文档 ID、历史问答来源与评测引用保持不变。不覆盖请点取消，先在列表中删除原文档或重命名文件后再上传。`,
+        '存在同名文档', '覆盖更新并上传', false,
+      )
+      if (!go) { toast('已取消上传，未创建任何文档', 'info'); return }
+      overwrite = true
+    }
     uploading.value = true
     task.value = null
     const form = new FormData()
     for (const f of pendingFiles.value) form.append('files', f)
     form.append('remove_blank_lines', ans.checked ? '1' : '0')
+    form.append('overwrite', overwrite ? '1' : '0')
     try {
       const res = await post(`/api/kbs/${kbId}/documents/batch`, form)
       pollTask(res.task_id)

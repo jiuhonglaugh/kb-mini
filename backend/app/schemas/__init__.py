@@ -38,6 +38,7 @@ from .knowledge import (
     KBCreateIn,
     KBOut,
     KBUpdateIn,
+    NameConflictsIn,
     ReindexIn,
 )
 from .retrieval import (
@@ -81,7 +82,7 @@ __all__ = [
     "ChunkPreviewIn", "ChunkDevIn", "ParseDevIn",
     "ChunkMethodIn", "ChunkMethodGroupIn", "ChunkMethodGroupOut",
     "ParseMethodIn", "ParseMethodGroupIn", "ParseMethodGroupOut", "ChunkMethodOut",
-    "ReindexIn", "BatchIdsIn",
+    "ReindexIn", "BatchIdsIn", "NameConflictsIn",
     "ProfileIn", "ProfileTestIn",
     "TeamCreateIn", "TeamUpdateIn", "TeamMemberIn", "TeamMemberRoleIn",
     "TeamInviteIn", "TeamJoinIn", "CapabilitiesIn",

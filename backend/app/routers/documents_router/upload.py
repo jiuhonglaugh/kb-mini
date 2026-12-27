@@ -4,6 +4,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 
 from ... import auth, importer, permissions, scheduler, services, tasks
+from ...schemas import NameConflictsIn
 
 router = APIRouter()
 
@@ -23,11 +24,19 @@ def list_documents(
     return services.list_documents(user["id"], kb_id)
 
 
+@router.post("/kbs/{kb_id}/documents/name-conflicts")
+def check_name_conflicts(kb_id: int, payload: NameConflictsIn, user=Depends(auth.current_user)):
+    """上传前同名检测：返回与库内已有文档同名的文件清单，供前端确认是否覆盖更新。"""
+    conflicts = services.find_name_conflicts(user["id"], kb_id, payload.names)
+    return {"conflicts": conflicts, "total": len(conflicts)}
+
+
 @router.post("/kbs/{kb_id}/documents", status_code=201)
 def upload_document(
     kb_id: int, file: UploadFile = File(...),
     remove_blank_lines: bool = Form(False),
     method_id: str = Form(""),
+    overwrite: bool = Form(False),
     user=Depends(auth.current_user),
 ):
     data = file.file.read()
@@ -37,6 +46,7 @@ def upload_document(
         user["id"], kb_id, file.filename or "untitled", data,
         remove_blank_lines=remove_blank_lines,
         method_id_override=(method_id or None),
+        overwrite=overwrite,
     )
     auth.audit(user["id"], "web", "upload_doc", f"kb={kb_id} {file.filename}")
     return doc
@@ -47,9 +57,13 @@ def upload_documents_batch(
     kb_id: int, files: list[UploadFile] = File(...),
     remove_blank_lines: bool = Form(False),
     method_id: str = Form(""),
+    overwrite: bool = Form(False),
     user=Depends(auth.current_user),
 ):
-    """批量上传：立即返回 task_id，后台线程向量化，前端轮询进度。"""
+    """批量上传：立即返回 task_id，后台线程向量化，前端轮询进度。
+
+    overwrite=1 时同名文档覆盖更新原文档内容（保留 doc_id）；否则同名文件按失败明细返回。
+    """
     kb = services.get_kb(user["id"], kb_id)  # 鉴权 + 存在性
     if not files:
         raise HTTPException(status_code=400, detail="未选择文件")
@@ -63,11 +77,11 @@ def upload_documents_batch(
     task = tasks.create_task(user["id"], total_files=len(payloads))
     scheduler.submit(
         "ingest",
-        lambda: services.batch_ingest(task, kb_id, payloads, remove_blank_lines, (method_id or None)),
+        lambda: services.batch_ingest(task, kb_id, payloads, remove_blank_lines, (method_id or None), overwrite=overwrite),
         title=f"{kb['name']}：上传入库 {len(payloads)} 个文件",
         owner_id=user["id"], task=task,
     )
-    auth.audit(user["id"], "web", "batch_upload", f"kb={kb_id} n={len(payloads)}")
+    auth.audit(user["id"], "web", "batch_upload", f"kb={kb_id} n={len(payloads)} overwrite={int(bool(overwrite))}")
     return {"task_id": task.id, "total_files": len(payloads)}
 
 
@@ -78,9 +92,13 @@ def import_zip(
     strip_root: bool = Form(True),
     remove_blank_lines: bool = Form(False),
     method_id: str = Form(""),
+    overwrite: bool = Form(False),
     user=Depends(auth.current_user),
 ):
-    """ZIP 批量导入：解压后复用 batch_ingest 后台向量化，返回 task_id 与跳过明细。"""
+    """ZIP 批量导入：解压后复用 batch_ingest 后台向量化，返回 task_id 与跳过明细。
+
+    overwrite=1 时压缩包内与库内同名的文档覆盖更新原文档内容（保留 doc_id）。
+    """
     kb = services.get_kb(user["id"], kb_id)
     permissions.require_kb_access(user["id"], kb_id, "edit")
     payloads, skipped = importer.parse_zip(
@@ -90,12 +108,12 @@ def import_zip(
     task.skipped = skipped
     scheduler.submit(
         "import",
-        lambda: services.batch_ingest(task, kb_id, payloads, remove_blank_lines, (method_id or None)),
+        lambda: services.batch_ingest(task, kb_id, payloads, remove_blank_lines, (method_id or None), overwrite=overwrite),
         title=f"{kb['name']}：ZIP 导入 {len(payloads)} 个文件",
         owner_id=user["id"], task=task,
     )
     auth.audit(user["id"], "web", "batch_import",
-               f"kb={kb_id} n={len(payloads)} skip={len(skipped)}", kb_id=kb_id)
+               f"kb={kb_id} n={len(payloads)} skip={len(skipped)} overwrite={int(bool(overwrite))}", kb_id=kb_id)
     return {"task_id": task.id, "total_files": len(payloads), "skipped": skipped}
 
 

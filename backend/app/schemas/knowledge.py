@@ -85,6 +85,11 @@ class ReindexIn(BaseModel):
     parse_method_map: dict[str, str] | None = None  # 按文件类型指定解析方法 {"pdf":"p_pdf"}；None=用知识库配置；{}=强制内置
 
 
+class NameConflictsIn(BaseModel):
+    """上传前同名检测：待上传文件名列表。"""
+    names: list[str] = Field(default_factory=list)
+
+
 class BatchIdsIn(BaseModel):
     """批量操作：文档 id 列表，可选是否去除空行与切块方法（按文件类型）。"""
     ids: list[int]
