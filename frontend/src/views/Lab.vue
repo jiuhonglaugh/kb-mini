@@ -1,138 +1,175 @@
 <template>
   <div class="lab-page">
-    <div class="lab-columns">
-      <!-- 左栏：树形选择 -->
-      <div class="col-left">
-        <div class="card tree-card">
-          <div class="section-title">
-            <h3>📚 选择范围</h3>
-            <div class="row" style="gap:8px">
-              <button class="ghost" @click="selectAll">全选</button>
-              <button class="ghost" @click="clearSel">清空</button>
-            </div>
-          </div>
+    <!-- 顶部一行：选择文档 → 提问 → 召回/问答 → 当前参数 → 折叠修改参数 -->
+    <div class="top-bar card">
+      <button class="scope-chip" :class="{ on: scopeOpen, warn: !selectedDocIds.length }" @click="scopeOpen = !scopeOpen" title="点击选择知识库与文档范围">
+        <b>📚 选择文档</b>
+        <span v-if="selectedDocIds.length">已选 {{ selectedDocIds.length }} 个<template v-if="singleKb"> · {{ singleKb.name }}</template></span>
+        <span v-else>未选</span>
+        <em>{{ scopeOpen ? '▴' : '▾' }}</em>
+      </button>
+      <input v-model="query" class="ask-input" placeholder="输入问题，回车开始召回测试" @keyup.enter="doRetrieve" />
+      <button class="run-btn" @click="doRetrieve" :disabled="!query || busy">召回测试</button>
+      <button class="primary run-btn" @click="doAsk" :disabled="!query || !qaEnabled || busy">问答</button>
+      <div class="param-summary">
+        <span>Top-K {{ topK }}</span>
+        <span>阈值 {{ threshold }}</span>
+        <span>混合{{ hybrid ? '开' : '关' }}</span>
+        <span>重排{{ rerankOn ? '开' : '关' }}</span>
+      </div>
+      <button class="ghost param-btn" :class="{ on: paramsOpen }" @click="paramsOpen = !paramsOpen">⚙ 修改参数 {{ paramsOpen ? '▴' : '▾' }}</button>
+    </div>
 
-          <div class="type-filter">
-            <label class="tf-check"><input type="checkbox" v-model="showPersonal" /> <span>个人知识库</span></label>
-            <label class="tf-check"><input type="checkbox" v-model="showTeam" /> <span>团队知识库</span></label>
-            <span v-if="!showPersonal && !showTeam" class="tf-warn">请至少勾选一类</span>
-          </div>
-
-          <div class="field search-field">
-            <div class="search-box">
-              <input v-model="docQuery" placeholder="🔎 过滤文档名（可选）" />
-              <button v-if="docQuery" class="search-clear" @click="docQuery = ''">×</button>
-            </div>
-          </div>
-
-          <div v-if="visibleTree.length" class="kb-tree">
-            <div v-for="kb in visibleTree" :key="kb.id" class="tree-node" :class="kb.team_id ? 'is-team' : 'is-personal'">
-              <div class="kb-row">
-                <span
-                  class="tri-check"
-                  :class="kbState(kb)"
-                  @click="toggleKb(kb)"
-                  :title="kbState(kb) === 'checked' ? '取消全选' : '全选该库文档'"
-                >{{ kbState(kb) === 'checked' ? '✓' : kbState(kb) === 'partial' ? '−' : '' }}</span>
-                <span class="kb-toggle" @click="kb.expanded = !kb.expanded">{{ kb.expanded ? '▾' : '▸' }}</span>
-                <span class="kb-name" @click="kb.expanded = !kb.expanded">{{ kb.name }}</span>
-                <span class="kb-type" :class="kb.team_id ? 'team' : 'personal'" :title="kb.team_id ? `团队知识库${kb.team_name ? ' · ' + kb.team_name : ''}` : '个人知识库'">{{ kb.team_id ? '团队' : '个人' }}</span>
-                <span class="muted kb-count">{{ kb.docs.length }} 文档</span>
-              </div>
-              <div v-if="kb.expanded" class="doc-list">
-                <label v-for="d in kb.docs" :key="d.id" class="doc-check">
-                  <input type="checkbox" :value="d.id" v-model="selectedDocIds" />
-                  <span>{{ d.filename }}</span>
-                </label>
-                <div v-if="!kb.docs.length" class="hint">该库暂无可用文档</div>
-              </div>
-            </div>
-          </div>
-          <div v-else-if="!tree.length" class="hint">暂无知识库，请先创建知识库并上传文档。<router-link to="/kbs" class="hint-link">前往「知识库」→</router-link></div>
-          <div v-else class="hint">当前勾选的类型下没有匹配的知识库{{ docQuery ? `（文档名含「${docQuery}」）` : '' }}。</div>
-
-          <div v-if="!selectedDocIds.length" class="warn">
-            ⚠ 未选择文档：请先在左侧勾选知识库或展开后勾选文档，再点击召回测试或问答。
-          </div>
-          <div v-else class="hint">已选 {{ selectedDocIds.length }} 个文档{{ docQuery ? ` · 列表已按「${docQuery}」过滤` : '' }}。</div>
+    <!-- 范围选择抽屉（按需展开） -->
+    <div v-if="scopeOpen" class="pop-mask" @click="scopeOpen = false"></div>
+    <div v-if="scopeOpen" class="scope-drawer card">
+      <div class="section-title">
+        <h3>📚 选择范围</h3>
+        <div class="row" style="gap:8px">
+          <button class="ghost" @click="selectAll">全选</button>
+          <button class="ghost" @click="clearSel">清空</button>
         </div>
       </div>
 
-      <!-- 右栏：提问 + 结果 -->
-      <div class="col-right">
-        <div class="card ask-card">
-          <div class="section-title"><h3>💬 提问</h3></div>
-          <ParamsSourceBar :items="effParams" />
-          <div class="ask-grid">
-            <div class="ask-main">
-              <input v-model="query" class="ask-input" placeholder="输入问题，回车开始召回" @keyup.enter="doRetrieve" />
-              <div class="row ask-btns">
-                <button @click="doRetrieve" :disabled="!query || busy">召回测试</button>
-                <button class="primary" @click="doAsk" :disabled="!query || !qaEnabled || busy">问答</button>
-              </div>
-            </div>
-            <div class="ask-side">
-              <div class="iface-grid">
-                <label>向量化接口
-                  <select v-model="embedProfileId">
-                    <option value="">各库自身绑定（推荐）</option>
-                    <option v-for="p in embProfiles" :key="p.id" :value="p.id">{{ p.name }} · {{ p.model || '自动' }}</option>
-                  </select>
-                </label>
-                <label>问答接口
-                  <select v-model="qaProfileId">
-                    <option value="">默认问答接口</option>
-                    <option v-for="p in qaProfiles" :key="p.id" :value="p.id">{{ p.name }} · {{ p.model }}</option>
-                  </select>
-                </label>
-                <label>重排序接口
-                  <select v-model="rerankProfileId">
-                    <option value="">自动选择（团队默认 → 个人默认）</option>
-                    <optgroup v-if="rerankProfiles.length" label="个人接口">
-                      <option v-for="p in rerankProfiles" :key="p.id" :value="p.id">{{ p.name }} · {{ p.model || '重排模型' }}</option>
-                    </optgroup>
-                    <optgroup v-for="g in teamRerankGroups" :key="g.teamId" :label="g.teamName">
-                      <option v-for="p in g.profiles" :key="p.id" :value="p.id">{{ p.name }} · {{ p.model || '重排模型' }}</option>
-                    </optgroup>
-                  </select>
-                </label>
-              </div>
-              <div class="params">
-                <label>Top-K <input v-model.number="topK" type="number" min="1" max="20" @input="touched.top_k = true" /></label>
-                <label>阈值 <input v-model.number="threshold" type="number" step="0.05" min="0" max="1" @input="touched.threshold = true" /></label>
-                <label class="check"><input v-model="hybrid" type="checkbox" @change="touched.hybrid = true" /> 混合检索</label>
-                <label class="check" :title="cfgDefaults.rerank ? '默认开启（跟随设置），可在此临时关闭做对比' : '默认关闭（跟随设置），可在此临时开启做对比'">
-                  <input v-model="rerankOn" type="checkbox" @change="touched.rerank = true" /> ✨ 重排序
-                </label>
-              </div>
-            </div>
-          </div>
-          <p class="hint">
-            ✨ 重排序：先粗排召回候选片段，再用重排序接口精排取 Top-K；未配置接口或调用失败时自动回退粗排，不影响检索与问答。
-            <template v-if="!rerankProfiles.length && !teamRerankGroups.length">当前还没有可用的重排序接口，可在「模型接口」页（个人或团队）添加。</template>
-          </p>
-          <p class="hint">向量化接口默认按各知识库创建时绑定的接口；仅当你确认接口与库向量兼容时才手动切换。</p>
-          <p v-if="!qaEnabled" class="hint">问答未启用：可在「模型接口」配置问答接口与 API Key。</p>
-        </div>
+      <div class="type-filter">
+        <label class="tf-check"><input type="checkbox" v-model="showPersonal" /> <span>个人知识库</span></label>
+        <label class="tf-check"><input type="checkbox" v-model="showTeam" /> <span>团队知识库</span></label>
+        <span v-if="!showPersonal && !showTeam" class="tf-warn">请至少勾选一类</span>
+      </div>
 
-        <div class="card result-card">
-          <div class="section-title"><h3>🖥 结果区</h3><button v-if="resultReady" class="ghost" @click="clearResult">清空</button></div>
-          <div v-if="!resultReady" class="empty empty-center">
-            <div class="emoji">🔬</div>在左侧勾选文档，输入问题开始召回测试或问答
-            <div class="empty-actions">
-              <button class="primary" :disabled="busy" @click="askExample">试试示例问题</button>
-            </div>
+      <div class="field search-field">
+        <div class="search-box">
+          <input v-model="docQuery" placeholder="🔎 过滤文档名（可选）" />
+          <button v-if="docQuery" class="search-clear" @click="docQuery = ''">×</button>
+        </div>
+      </div>
+
+      <div v-if="visibleTree.length" class="kb-tree">
+        <div v-for="kb in visibleTree" :key="kb.id" class="tree-node" :class="kb.team_id ? 'is-team' : 'is-personal'">
+          <div class="kb-row">
+            <span
+              class="tri-check"
+              :class="kbState(kb)"
+              @click="toggleKb(kb)"
+              :title="kbState(kb) === 'checked' ? '取消全选' : '全选该库文档'"
+            >{{ kbState(kb) === 'checked' ? '✓' : kbState(kb) === 'partial' ? '−' : '' }}</span>
+            <span class="kb-toggle" @click="kb.expanded = !kb.expanded">{{ kb.expanded ? '▾' : '▸' }}</span>
+            <span class="kb-name" @click="kb.expanded = !kb.expanded">{{ kb.name }}</span>
+            <span class="kb-type" :class="kb.team_id ? 'team' : 'personal'" :title="kb.team_id ? `团队知识库${kb.team_name ? ' · ' + kb.team_name : ''}` : '个人知识库'">{{ kb.team_id ? '团队' : '个人' }}</span>
+            <span class="muted kb-count">{{ kb.docs.length }} 文档</span>
           </div>
-          <div v-else-if="busy" class="empty empty-center"><div class="emoji">⏳</div>{{ waitingMsg }}</div>
-          <template v-else>
-            <div class="result-scroll">
-            <div v-if="answer" class="answer-box"><div style="white-space:pre-wrap">{{ answer }}</div></div>
+          <div v-if="kb.expanded" class="doc-list">
+            <label v-for="d in kb.docs" :key="d.id" class="doc-check">
+              <input type="checkbox" :value="d.id" v-model="selectedDocIds" />
+              <span>{{ d.filename }}</span>
+            </label>
+            <div v-if="!kb.docs.length" class="hint">该库暂无可用文档</div>
+          </div>
+        </div>
+      </div>
+      <div v-else-if="!tree.length" class="hint">暂无知识库，请先创建知识库并上传文档。<router-link to="/kbs" class="hint-link" @click="scopeOpen = false">前往「知识库」→</router-link></div>
+      <div v-else class="hint">当前勾选的类型下没有匹配的知识库{{ docQuery ? `（文档名含「${docQuery}」）` : '' }}。</div>
+
+      <div v-if="!selectedDocIds.length" class="warn">⚠ 未选择文档：请勾选知识库或展开后勾选文档，再点击召回测试或问答。</div>
+      <div v-else class="hint">已选 {{ selectedDocIds.length }} 个文档{{ docQuery ? ` · 列表已按「${docQuery}」过滤` : '' }}。</div>
+      <div class="drawer-foot">
+        <button class="primary small" @click="scopeOpen = false">完成（已选 {{ selectedDocIds.length }} 个文档）</button>
+      </div>
+    </div>
+
+    <!-- 参数面板（按需展开） -->
+    <div v-if="paramsOpen" class="params-panel card">
+      <div class="section-title">
+        <h3>⚙ 检索与问答参数</h3>
+        <span v-if="lastRunMs != null" class="muted strip-time">上次{{ lastMode === 'ask' ? '问答' : '召回' }} {{ (lastRunMs / 1000).toFixed(1) }}s</span>
+        <div class="spacer"></div>
+        <button v-if="resultReady" class="ghost small" @click="clearResult">清空结果</button>
+        <button class="ghost small" @click="paramsOpen = false">收起</button>
+      </div>
+      <ParamsSourceBar :items="effParams" />
+      <div class="iface-grid">
+        <label>向量化接口
+          <select v-model="embedProfileId">
+            <option value="">各库自身绑定（推荐）</option>
+            <option v-for="p in embProfiles" :key="p.id" :value="p.id">{{ p.name }} · {{ p.model || '自动' }}</option>
+          </select>
+        </label>
+        <label>问答接口
+          <select v-model="qaProfileId">
+            <option value="">默认问答接口</option>
+            <option v-for="p in qaProfiles" :key="p.id" :value="p.id">{{ p.name }} · {{ p.model }}</option>
+          </select>
+        </label>
+        <label>重排序接口
+          <select v-model="rerankProfileId">
+            <option value="">自动选择（团队默认 → 个人默认）</option>
+            <optgroup v-if="rerankProfiles.length" label="个人接口">
+              <option v-for="p in rerankProfiles" :key="p.id" :value="p.id">{{ p.name }} · {{ p.model || '重排模型' }}</option>
+            </optgroup>
+            <optgroup v-for="g in teamRerankGroups" :key="g.teamId" :label="g.teamName">
+              <option v-for="p in g.profiles" :key="p.id" :value="p.id">{{ p.name }} · {{ p.model || '重排模型' }}</option>
+            </optgroup>
+          </select>
+        </label>
+      </div>
+      <div class="params">
+        <label>Top-K <input v-model.number="topK" type="number" min="1" max="20" @input="touched.top_k = true" /></label>
+        <label>阈值 <input v-model.number="threshold" type="number" step="0.05" min="0" max="1" @input="touched.threshold = true" /></label>
+        <label class="check"><input v-model="hybrid" type="checkbox" @change="touched.hybrid = true" /> 混合检索</label>
+        <label class="check" :title="cfgDefaults.rerank ? '默认开启（跟随设置），可在此临时关闭做对比' : '默认关闭（跟随设置），可在此临时开启做对比'">
+          <input v-model="rerankOn" type="checkbox" @change="touched.rerank = true" /> ✨ 重排序
+        </label>
+      </div>
+      <p class="hint">
+        ✨ 重排序：先粗排召回候选片段，再用重排序接口精排取 Top-K；未配置接口或调用失败时自动回退粗排，不影响检索与问答。
+        <template v-if="!rerankProfiles.length && !teamRerankGroups.length">当前还没有可用的重排序接口，可在「模型接口」页（个人或团队）添加。</template>
+      </p>
+      <p class="hint">向量化接口默认按各知识库创建时绑定的接口；仅当你确认接口与库向量兼容时才手动切换。</p>
+      <p v-if="!qaEnabled" class="hint">问答未启用：可在「模型接口」配置问答接口与 API Key。</p>
+      <div class="row panel-foot">
+        <span class="spacer"></span>
+        <button class="secondary small" @click="paramsOpen = false">取消</button>
+        <button class="primary small" :disabled="!query || busy || !selectedDocIds.length" @click="applyAndRun">应用并重跑（{{ lastMode === 'ask' ? '问答' : '召回' }}）</button>
+      </div>
+    </div>
+
+    <!-- 结果区：问答答案与引用双栏对照 -->
+    <div class="result-area card">
+      <div v-if="!resultReady" class="empty empty-center">
+        <div class="emoji">🔬</div>在上方「文档选择范围」里勾选文档，输入问题开始召回测试或问答
+        <div class="empty-actions">
+          <button class="primary" @click="scopeOpen = true">选择文档范围</button>
+          <button class="ghost" :disabled="busy" @click="askExample">试试示例问题</button>
+        </div>
+      </div>
+      <div v-else-if="busy" class="empty empty-center"><div class="emoji">⏳</div>{{ waitingMsg }}</div>
+      <div v-else class="workbench" :class="{ single: lastMode !== 'ask' || !answer }">
+        <div v-if="answer" class="answer-pane">
+          <div class="pane-head answer-head">
+            <h3>💬 问答答案</h3>
+            <span class="answer-badge">基于 {{ items.length }} 条引用生成</span>
+            <span class="spacer"></span>
+            <span v-if="lastRunMs != null" class="muted strip-time">{{ (lastRunMs / 1000).toFixed(1) }}s</span>
+          </div>
+          <div class="answer-body">
+            <div class="answer-rich" v-html="answerHtml"></div>
+          </div>
+          <div v-if="qaId" class="answer-foot">
             <FeedbackBar
-              v-if="answer && qaId"
               :qa-id="qaId"
               :feedback="feedback"
               @change="feedback = $event"
             />
+          </div>
+        </div>
+        <div class="sources-pane">
+          <div class="pane-head">
+            <h3>📎 引用 / 召回来源（{{ items.length }}）</h3>
+            <button v-if="pagedItems.length" class="ghost small" @click="toggleExpandAll">{{ allExpanded ? '收起全部 ▴' : '展开全部 ▾' }}</button>
+            <span class="spacer"></span>
+            <button v-if="items.length" class="ghost small" title="把本次问题与期望命中的资料固化为评测用例，之后可在「检索评测」里用不同参数回归对比" @click="openEvalModal">＋ 转为评测用例</button>
+          </div>
+          <div class="sources-scroll">
             <div v-if="rerankMeta && rerankMeta.enabled" class="rr-meta" :class="rerankMeta.applied ? 'ok' : 'warn'">
               <template v-if="rerankMeta.applied">
                 ✨ 已重排序 · {{ rerankMeta.profile_name || '重排序接口' }}<template v-if="rerankMeta.model">（{{ rerankMeta.model }}）</template>
@@ -142,43 +179,29 @@
                 ⚠ 重排序未生效：{{ fallbackLabel(rerankMeta.fallback_reason) }}，本次已回退粗排顺序
               </template>
             </div>
-            <h4 v-if="items.length" class="result-head">
-              📎 引用 / 召回来源（{{ items.length }}）
-              <span class="click-hint">点击结果查看片段全文与分数详情</span>
-              <span class="spacer"></span>
-              <button class="ghost small" title="把本次问题与期望命中的资料固化为评测用例，之后可在「检索评测」里用不同参数回归对比" @click="openEvalModal">＋ 转为评测用例</button>
-            </h4>
             <div v-if="items.length" class="result-list">
-            <div
-              v-for="it in pagedItems"
-              :key="it.chunk_id"
-              class="result clickable"
-              role="button"
-              tabindex="0"
-              title="点击查看片段全文、重排前后分数与排名"
-              @click="openDetail(it)"
-              @keyup.enter="openDetail(it)"
-            >
-              <div class="row">
-                <b>[{{ (resultPage - 1) * resultPageSize + items.indexOf(it) + 1 }}] <span v-if="it.kb_name" class="tag kb-tag">{{ it.kb_name }}</span> {{ it.filename }} · 第{{ it.chunk_index+1 }}块</b>
-                <span class="tag" :title="rerankApplied ? '精排分（归一化）' + (it.rerank_score != null ? ' · 原始分 ' + it.rerank_score : '') : '召回分（向量 / 融合分）'">{{ it.score }}</span>
-                <span v-if="rerankApplied" class="tag score-recall" title="粗排分（向量 / 融合分）">粗排 {{ it.recall_score }}</span>
-                <div class="spacer"></div>
-                <button class="ghost" @click.stop="openDetail(it)">🧾 片段与分数</button>
-                <button class="ghost" @click.stop="locate(it)">📍 定位原文</button>
+              <div v-for="(it, idx) in pagedItems" :key="it.chunk_id" class="result">
+                <div class="row result-title-row">
+                  <b>[{{ (resultPage - 1) * resultPageSize + idx + 1 }}] <span v-if="it.kb_name" class="tag kb-tag">{{ it.kb_name }}</span> {{ it.filename }} · 第{{ it.chunk_index + 1 }}块</b>
+                  <span class="tag" :title="rerankApplied ? '精排分（归一化）' + (it.rerank_score != null ? ' · 原始分 ' + it.rerank_score : '') : '召回分（向量 / 融合分）'">{{ it.score }}</span>
+                  <span v-if="rerankApplied" class="tag score-recall" title="粗排分（向量 / 融合分）">粗排 {{ it.recall_score }}</span>
+                </div>
+                <pre class="chunk-text" :class="{ full: expandedItems.has(it.chunk_id) }" @click="toggleItem(it.chunk_id)">{{ it.content || '（无内容）' }}</pre>
+                <div class="result-actions-row">
+                  <button class="ghost small" @click.stop="openDetail(it)">🧾 片段与分数</button>
+                  <button class="ghost small" @click.stop="locate(it)">📍 定位原文</button>
+                  <button class="chunk-toggle" @click.stop="toggleItem(it.chunk_id)">{{ expandedItems.has(it.chunk_id) ? '收起 ▴' : '展开全文 ▾' }}</button>
+                </div>
               </div>
-              <pre>{{ it.content }}</pre>
             </div>
-            </div>
-            <div v-if="!items.length" class="empty">未命中，可尝试调低阈值或勾选混合检索。</div>
+            <div v-else class="empty">未命中，可尝试调低阈值或勾选混合检索。</div>
             <div v-if="items.length > resultPageSize" class="pager-mini">
               <button :disabled="resultPage <= 1" @click="resultPage--">‹ 上一页</button>
               <span class="muted">第 {{ resultPage }} / {{ resultPages }} 页</span>
               <button :disabled="resultPage >= resultPages" @click="resultPage++">下一页 ›</button>
             </div>
             <p class="hint" v-if="modelFingerprint">Embedding: {{ modelFingerprint }}</p>
-            </div>
-          </template>
+          </div>
         </div>
       </div>
     </div>
@@ -300,6 +323,12 @@ const cfgDefaults = reactive({
 })
 const rerankMeta = ref(null)       // 本次检索/问答返回的 rerank 元信息
 
+const scopeOpen = ref(false)   // 范围选择抽屉
+const paramsOpen = ref(false)  // 参数面板
+const lastMode = ref('retrieve')
+const lastRunMs = ref(null)
+const expandedItems = ref(new Set())  // 展开全文的召回项（与审计日志/切块预览一致）
+
 const resultReady = ref(false)
 const rerankApplied = computed(() => !!rerankMeta.value?.applied)
 const answer = ref('')
@@ -308,7 +337,39 @@ const feedback = ref(null)   // 本次问答已提交的反馈（_feedback_out�
 const items = ref([])
 const modelFingerprint = ref('')
 const resultPage = ref(1)
-const resultPageSize = 3
+const resultPageSize = 4
+
+// 把模型返回的轻量 Markdown（**加粗**、- 列表、[n] 引用标记）渲染为排版更好的 HTML
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]))
+}
+function inlineFmt(s) {
+  return s
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/\[(\d+)\]/g, '<span class="ans-cite">[$1]</span>')
+}
+const answerHtml = computed(() => {
+  const lines = escapeHtml(answer.value || '').split('\n')
+  const out = []
+  let inList = false
+  for (const raw of lines) {
+    const line = raw.trimEnd()
+    const bullet = line.match(/^\s*[-*•]\s+(.*)$/)
+    if (!bullet && inList) { out.push('</ul>'); inList = false }
+    if (bullet) {
+      if (!inList) { out.push('<ul class="ans-list">'); inList = true }
+      out.push(`<li>${inlineFmt(bullet[1])}</li>`)
+    } else if (!line.trim()) {
+      out.push('<div class="ans-gap"></div>')
+    } else {
+      const heading = /^#{1,4}\s/.test(line) || /^\*\*[^*]+\*\*[：:]?\s*$/.test(line.trim())
+      const txt = inlineFmt(line.replace(/^#{1,4}\s+/, ''))
+      out.push(`<p class="${heading ? 'ans-heading' : ''}">${txt}</p>`)
+    }
+  }
+  if (inList) out.push('</ul>')
+  return out.join('')
+})
 
 const previewDoc = ref(null)
 const previewFocus = ref(null)
@@ -486,6 +547,18 @@ function clearSel() { selectedDocIds.value = [] }
 
 const resultPages = computed(() => Math.max(1, Math.ceil(items.value.length / resultPageSize)))
 const pagedItems = computed(() => items.value.slice((resultPage.value - 1) * resultPageSize, resultPage.value * resultPageSize))
+watch(resultPage, () => { expandedItems.value = new Set() })
+
+function toggleItem(id) {
+  const next = new Set(expandedItems.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  expandedItems.value = next
+}
+const allExpanded = computed(() => pagedItems.value.length > 0 && pagedItems.value.every(it => expandedItems.value.has(it.chunk_id)))
+function toggleExpandAll() {
+  expandedItems.value = allExpanded.value ? new Set() : new Set(pagedItems.value.map(it => it.chunk_id))
+}
 
 function fallbackLabel(reason) {
   if (!reason) return '重排序接口调用失败'
@@ -567,7 +640,8 @@ function askExample() {
 
 function noDocWarn() {
   if (selectedDocIds.value.length) return false
-  toast('未选择文档，请先在左侧勾选知识库或文档', 'error')
+  toast('未选择文档，请先在上方「范围」里勾选知识库或文档', 'error')
+  scopeOpen.value = true
   return true
 }
 
@@ -575,8 +649,11 @@ async function doRetrieve() {
   if (!query.value.trim()) return
   if (noDocWarn()) return
   detailItem.value = null
+  const t0 = performance.now()
+  lastMode.value = 'retrieve'
   busy.value = true; resultReady.value = true; answer.value = ''
   qaId.value = 0; feedback.value = null
+  expandedItems.value = new Set()
   waitingMsg.value = '检索中…'
   try {
     const r = await post('/api/retrieve', payload())
@@ -584,14 +661,17 @@ async function doRetrieve() {
     rerankMeta.value = r.rerank || null
     resultPage.value = 1
   } catch (e) { /* 失败原因已由 api 层统一提示（含标题） */ }
-  finally { busy.value = false }
+  finally { busy.value = false; lastRunMs.value = Math.round(performance.now() - t0) }
 }
 async function doAsk() {
   if (!query.value.trim()) return
   if (noDocWarn()) return
   detailItem.value = null
+  const t0 = performance.now()
+  lastMode.value = 'ask'
   busy.value = true; resultReady.value = true
   waitingMsg.value = '生成回答中…'
+  expandedItems.value = new Set()
   try {
     const r = await post('/api/ask', payload())
     answer.value = r.answer; items.value = r.sources || []
@@ -599,11 +679,17 @@ async function doAsk() {
     rerankMeta.value = r.rerank || null
     resultPage.value = 1
   } catch (e) { /* 失败原因已由 api 层统一提示（含标题） */ }
-  finally { busy.value = false }
+  finally { busy.value = false; lastRunMs.value = Math.round(performance.now() - t0) }
+}
+function applyAndRun() {
+  paramsOpen.value = false
+  if (lastMode.value === 'ask' && qaEnabled.value) doAsk()
+  else doRetrieve()
 }
 function clearResult() {
   resultReady.value = false; answer.value = ''; items.value = []; rerankMeta.value = null; resultPage.value = 1
-  qaId.value = 0; feedback.value = null
+  qaId.value = 0; feedback.value = null; lastRunMs.value = null
+  expandedItems.value = new Set()
   detailItem.value = null
 }
 
@@ -618,13 +704,35 @@ function locate(it) {
 </script>
 
 <style scoped>
-.lab-page { height: 100%; min-height: 0; }
-.lab-columns { display: grid; grid-template-columns: minmax(0, 360px) minmax(0, 1fr); gap: 18px; height: 100%; min-height: 0; }
-.col-left, .col-right { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 18px; }
-.section-title { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; flex-shrink: 0; }
-.section-title h3 { font-size: 16px; }
+.lab-page { height: 100%; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+.section-title { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-shrink: 0; }
+.section-title h3 { font-size: 15px; }
+.spacer { flex: 1; }
 
-.tree-card { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+/* 顶部一行（按内容自适应宽度、居中，不溢出）：选择文档 / 提问 / 按钮 / 当前参数 / 折叠参数 */
+.top-bar { position: relative; z-index: 25; flex-shrink: 0; width: fit-content; max-width: 100%; min-width: min(100%, 880px); align-self: center; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 12px; }
+.scope-chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 999px; background: #fff; color: var(--text); font-size: 12px; cursor: pointer; white-space: nowrap; flex-shrink: 0; }
+.scope-chip b { font-weight: 600; }
+.scope-chip span { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scope-chip em { font-style: normal; color: var(--muted); }
+.scope-chip.on { border-color: var(--primary); background: var(--primary-soft); color: var(--primary); }
+.scope-chip.warn { border-color: #ffd591; background: #fff7e6; color: #a86a00; }
+.ask-input { flex: 1 1 240px; width: 240px; min-width: 140px; height: 38px; padding: 0 12px; font-size: 13.5px; border-radius: 9px; box-sizing: border-box; }
+.run-btn { flex-shrink: 0; min-width: 76px; }
+.param-summary { display: flex; align-items: center; gap: 4px; font-size: 11px; color: var(--muted); flex-shrink: 0; }
+.param-summary span { padding: 3px 7px; border-radius: 6px; background: var(--line-soft); white-space: nowrap; }
+.param-btn { flex-shrink: 0; white-space: nowrap; }
+.param-btn.on { border-color: var(--primary); color: var(--primary); background: var(--primary-soft); }
+.strip-time { font-size: 12px; }
+
+/* 按需展开的范围抽屉与参数面板 */
+.pop-mask { position: fixed; inset: 0; background: rgba(20,22,35,.14); z-index: 20; }
+.scope-drawer { position: relative; z-index: 25; flex-shrink: 0; width: min(400px, 100%); max-height: 62vh; display: flex; flex-direction: column; padding: 14px; overflow: hidden; }
+.drawer-foot { display: flex; justify-content: flex-end; padding-top: 10px; border-top: 1px solid var(--line-soft); margin-top: 8px; flex-shrink: 0; }
+.params-panel { position: relative; z-index: 25; flex-shrink: 0; width: fit-content; max-width: 100%; min-width: min(100%, 880px); align-self: center; max-height: 56vh; overflow: auto; padding: 14px 16px; }
+.panel-foot { gap: 8px; margin-top: 8px; }
+
+/* 文档树（沿用原有交互） */
 .type-filter { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 10px; flex-shrink: 0; }
 .tf-check { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; color: var(--text); cursor: pointer; padding: 3px 9px; border: 1px solid var(--line); border-radius: 999px; background: #fff; user-select: none; }
 .tf-check input { width: 14px; height: 14px; margin: 0; accent-color: var(--primary); }
@@ -654,45 +762,63 @@ function locate(it) {
 .warn { margin-top: 10px; padding: 9px 11px; background: #fff7e6; border: 1px solid #ffd591; border-radius: 8px; color: #a86a00; font-size: 12px; flex-shrink: 0; }
 .field label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
 
-.ask-card { flex-shrink: 0; }
-.ask-grid { display: grid; grid-template-columns: minmax(220px, 360px) minmax(0, 1fr); gap: 10px 20px; align-items: start; }
-.ask-main { min-width: 0; display: flex; flex-direction: column; gap: 8px; }
-.ask-input { width: 100%; height: 36px; padding: 0 10px; font-size: 13px; box-sizing: border-box; }
-.ask-btns { gap: 10px; }
-.ask-btns button { min-width: 100px; }
-.ask-side { min-width: 0; display: flex; flex-direction: column; gap: 8px; }
-.params { display: flex; gap: 18px; margin-top: 0; flex-wrap: wrap; }
-.params label { display: flex; align-items: center; gap: 7px; }
+/* 参数控件 */
+.params { display: flex; gap: 18px; margin-top: 10px; flex-wrap: wrap; }
+.params label { display: flex; align-items: center; gap: 7px; font-size: 12.5px; }
 .params input[type=number] { width: 70px; padding: 6px 8px; }
 .params .check input { width: 15px; }
-.iface-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 10px; align-items: center; }
-.iface-grid label { display: flex; flex-direction: row; align-items: center; gap: 6px; min-width: 0; height: 36px; font-size: 13px; color: var(--muted); line-height: 1; white-space: nowrap; }
+.iface-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 12px; align-items: center; }
+.iface-grid label { display: flex; flex-direction: row; align-items: center; gap: 6px; min-width: 0; height: 36px; font-size: 12.5px; color: var(--muted); line-height: 1; white-space: nowrap; }
 .iface-grid select { flex: 1 1 auto; width: 100%; min-width: 0; max-width: none; height: 36px; padding: 0 6px; font-size: 13px; box-sizing: border-box; }
-.ask-side .params { gap: 6px 16px; }
-.ask-side .params label { font-size: 12px; }
-.ask-side .params input[type=number] { width: 62px; padding: 4px 6px; }
 
-.result-card { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.result-card > .section-title { flex-shrink: 0; }
-.result-scroll { flex: 1; min-height: 0; overflow-y: auto; padding-right: 4px; display: flex; flex-direction: column; }
-.result-list { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; }
-.empty-center { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; }
-.answer-box { margin-bottom: 12px; padding: 14px; background: linear-gradient(135deg,#f5f7ff,#faf5ff); border: 1px solid var(--line); border-radius: 12px; flex-shrink: 0; max-height: 180px; overflow: auto; }
-.result-head { font-size: 14px; margin-bottom: 4px; flex-shrink: 0; }
-.result { padding: 10px 0; border-bottom: 1px solid var(--line-soft); }
-.result-list > .result { flex: 1 1 0; min-height: 150px; display: flex; flex-direction: column; }
-.result-list > .result > .row { flex-shrink: 0; }
-.result.clickable { cursor: pointer; padding: 10px 8px; margin: 0 -8px; border-radius: 9px; transition: background .15s; }
-.result.clickable:hover, .result.clickable:focus-visible { background: var(--primary-soft); outline: none; }
-.click-hint { font-size: 11px; font-weight: 400; color: var(--muted); margin-left: 8px; }
-.result-head { display: flex; align-items: baseline; flex-wrap: wrap; }
+/* 结果区：答案 / 引用双栏对照 */
+.result-area { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.empty-center { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; }
+.empty-actions { display: flex; gap: 10px; margin-top: 10px; }
+.workbench { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 14px; padding: 14px; }
+.workbench.single { grid-template-columns: minmax(0, 1fr); }
+.answer-pane, .sources-pane { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.answer-pane { padding: 14px 16px 10px; background: linear-gradient(165deg, #fbfcff, #f6f8ff); border: 1px solid var(--line-soft); border-radius: 12px; }
+.pane-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding-bottom: 10px; border-bottom: 1px solid var(--line-soft); flex-shrink: 0; }
+.pane-head h3 { font-size: 14.5px; margin: 0; }
+.answer-head { border-bottom-color: var(--line); }
+.answer-badge { font-size: 11.5px; font-weight: 600; padding: 3px 9px; border-radius: 999px; background: var(--primary-soft); color: var(--primary); }
+.answer-body { flex: 1; min-height: 0; overflow-y: auto; padding: 16px 4px; }
+.answer-rich { font-size: 14px; line-height: 1.9; color: var(--text); }
+.answer-rich p { margin: 0 0 8px; }
+.answer-rich .ans-heading { margin-top: 14px; font-size: 14.5px; font-weight: 600; color: var(--primary); }
+.answer-rich .ans-heading strong { color: var(--primary); }
+.answer-rich .ans-gap { height: 8px; }
+.answer-rich strong { font-weight: 600; }
+.answer-rich .ans-list { margin: 0 0 10px; padding-left: 20px; list-style: disc outside; }
+.answer-rich .ans-list li { margin: 4px 0; }
+.answer-rich .ans-cite { display: inline-block; padding: 0 5px; margin: 0 1px; border-radius: 5px; background: var(--primary-soft); color: var(--primary); font-size: 11.5px; font-weight: 600; }
+.answer-foot { flex-shrink: 0; padding-top: 10px; border-top: 1px solid var(--line-soft); }
+.sources-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 4px 0; display: flex; flex-direction: column; }
+.sources-scroll > .hint, .sources-scroll > .pager-mini { flex-shrink: 0; }
+
+/* 召回来源卡片：每页 4 条均分高度铺满空间，点击展开全文 */
+.result-list { flex: 1 0 auto; display: flex; flex-direction: column; gap: 10px; }
+.result { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; padding: 10px 12px; border: 1px solid var(--line-soft); border-radius: 10px; background: #fafbff; }
+.result:has(.chunk-text.full) { flex: 0 0 auto; }
+.result-title-row { flex-shrink: 0; flex-wrap: wrap; gap: 6px; font-size: 12.5px; }
+.result-title-row b { font-weight: 600; }
+.chunk-text {
+  flex: 1 1 auto; min-height: 0;
+  margin: 8px 0 0; padding: 9px 11px; background: #fff; border: 1px solid var(--line-soft); border-radius: 9px;
+  font-family: inherit; font-size: 12.5px; line-height: 1.7; color: var(--text);
+  white-space: pre-wrap; word-break: break-word; overflow: hidden;
+  cursor: pointer; user-select: text;
+}
+.chunk-text.full { flex: 0 0 auto; overflow: visible; }
+.result-actions-row { flex-shrink: 0; display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+.chunk-toggle { margin-left: auto; border: none; background: transparent; color: var(--primary); font-size: 11.5px; font-weight: 600; cursor: pointer; padding: 3px 6px; border-radius: 6px; }
+.chunk-toggle:hover { background: var(--primary-soft); }
 .kb-tag { background: #f0eaff; color: #7048c8; }
 .rr-meta { margin-bottom: 10px; padding: 8px 11px; border-radius: 9px; font-size: 12px; line-height: 1.55; }
 .rr-meta.ok { background: #eefbf6; border: 1px solid #b8ecd8; color: #0e7a5f; }
 .rr-meta.warn { background: #fff7e6; border: 1px solid #ffd591; color: #a86a00; }
 .score-recall { background: #f2f3f8; color: #5b6478; }
-.result pre { margin-top: 6px; margin-bottom: 0; flex: 1 1 auto; max-height: none; min-height: 48px; overflow: auto; }
-.result-scroll > .hint, .result-scroll > .pager-mini { flex-shrink: 0; }
 .pager-mini { display: flex; align-items: center; justify-content: center; gap: 14px; margin-top: 12px; }
 .pager-mini button { padding: 5px 12px; font-size: 12px; }
 
@@ -708,7 +834,13 @@ function locate(it) {
 .ef-row .doc-opt { display: flex; align-items: center; gap: 8px; padding: 5px 4px; border-radius: 6px; cursor: pointer; font-size: 13px; }
 .ef-row .doc-opt:hover { background: var(--line-soft); }
 .ef-foot { gap: 8px; }
-@media (max-width: 1100px) { .lab-columns { grid-template-columns: 1fr; height: auto; } .col-left { max-height: 420px; } .ask-grid { grid-template-columns: 1fr; } }
+@media (max-width: 1100px) {
+  .workbench { grid-template-columns: 1fr; }
+  .top-bar, .params-panel { width: 100%; min-width: 0; }
+  .top-bar { flex-wrap: wrap; }
+  .ask-input { flex-basis: 100%; }
+  .iface-grid { grid-template-columns: 1fr; }
+}
 
 .hint-link { color: var(--primary); font-weight: 600; margin-left: 4px; }
 </style>

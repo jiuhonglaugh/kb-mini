@@ -304,12 +304,14 @@ function openPwd() {
    触屏设备（含折叠屏 / 小平板）即使 CSS 视口偏宽也走抽屉，避免桌面折叠态的 68px
    细侧栏与 -14px 外挂折叠按钮在手机上难以点中。 */
 @media (max-width: 860px), (pointer: coarse) {
-  .app-shell { display: block; height: 100dvh; }
+  /* 先写 100vh 再写 100dvh：不支持 dvh 的老 WebView / 浏览器自动回退到 100vh */
+  .app-shell { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
+  .app-shell.auth-mode { display: block; height: 100vh; height: 100dvh; overflow: auto; }
   .mobile-topbar {
-    display: flex; align-items: center; gap: 12px;
+    display: flex; align-items: center; gap: 12px; flex-shrink: 0;
     position: sticky; top: 0; z-index: 25;
     height: calc(56px + env(safe-area-inset-top, 0px));
-    padding: env(safe-area-inset-top, 0px) 16px 0;
+    padding: env(safe-area-inset-top, 0px) calc(16px + env(safe-area-inset-right, 0px)) 0 calc(16px + env(safe-area-inset-left, 0px));
     background: var(--sidebar); color: #fff;
     box-shadow: 0 2px 12px rgba(20,24,40,.18);
   }
@@ -363,11 +365,13 @@ function openPwd() {
   .user-popup, .sidebar.collapsed .user-popup { left: 0; right: 0; bottom: calc(100% + 8px); }
   .popup-item { min-height: 44px; touch-action: manipulation; }
   /* 移动端必须保留 .content 作为滚动容器：外层 html/body/#app/.app-shell 都是
-     overflow:hidden，若这里用 height:auto 内容会被裁掉且无法滚动。改为固定视口高度
-     减顶栏，内部滚动（-webkit 前缀兼容 iOS 惯性滚动）。 */
+     overflow:hidden。改用 flex 占满顶栏以下的剩余高度（不再硬算 100dvh - 顶栏），
+     避免 PWA 独立窗口下 dvh 与安全区不一致导致底部留出空白；底部内边距纳入
+     safe-area-inset-bottom，让内容避开手势条、背景铺满整个视口。 */
   .content {
-    height: calc(100dvh - 56px - env(safe-area-inset-top, 0px));
-    min-height: 0; padding: 18px 14px 32px;
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 18px calc(14px + env(safe-area-inset-right, 0px)) calc(18px + env(safe-area-inset-bottom, 0px)) calc(14px + env(safe-area-inset-left, 0px));
     overflow-y: auto; -webkit-overflow-scrolling: touch;
   }
 }

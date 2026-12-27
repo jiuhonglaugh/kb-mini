@@ -173,7 +173,10 @@ async function submit() {
 /* 窄屏：收起品牌区，改为顶部小 logo */
 @media (max-width: 900px) {
   .auth-aside { display: none; }
-  .auth-main { flex: 1; }
+  .auth-main {
+    flex: 1;
+    padding: calc(24px + env(safe-area-inset-top, 0px)) calc(24px + env(safe-area-inset-right, 0px)) calc(24px + env(safe-area-inset-bottom, 0px)) calc(24px + env(safe-area-inset-left, 0px));
+  }
   .mobile-brand { display: flex; align-items: center; gap: 10px; margin-bottom: 28px; font-size: 18px; font-weight: 700; color: #1e2440; }
   .mobile-brand .brand-mark { background: linear-gradient(135deg, #5b4bd8, #7c5cf0); }
 }

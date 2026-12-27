@@ -20,6 +20,10 @@ storage/
 **/*.db
 **/uploads/
 **/backups/
+backup/config.json
+backup/*.tar.gz
+backup/*.zip
+backup/*.sqlite3*
 *.tar.gz
 *.zip
 

@@ -10,7 +10,7 @@
  * 升级前端：重新 npm run build 后无需改本文件。如需强制丢弃运行时缓存，
  * 把 CACHE_VERSION 加一位（如 v1 → v2），旧缓存在 activate 时自动清除。
  */
-const CACHE_VERSION = 'v1'
+const CACHE_VERSION = 'v2'
 const SHELL_CACHE = `kb-shell-${CACHE_VERSION}`
 const ASSET_CACHE = `kb-assets-${CACHE_VERSION}`
 const OWN_CACHES = [SHELL_CACHE, ASSET_CACHE]
