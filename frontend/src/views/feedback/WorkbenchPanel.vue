@@ -17,10 +17,23 @@
         <option value="low_score">低于参考线</option>
         <option value="normal">命中但答不好</option>
       </select>
-      <select v-model="filters.reason" @change="loadList(1)">
+      <select v-model="filters.reason" @change="onReasonChange">
         <option value="">原因：全部</option>
         <option v-for="r in reasons" :key="r.code" :value="r.code">{{ r.label }}</option>
       </select>
+      <button
+        class="small review-btn" :class="{ on: filters.reason === 'out_of_scope' }"
+        title="库外问题不计入差评率，但需要复核是否把库内问题误判成了库外"
+        @click="openOutReview"
+      >
+        🕵 库外待复核
+        <em v-if="summary?.out_of_scope">{{ summary.out_of_scope }}</em>
+        <em v-if="summary?.out_of_scope_suspect" class="sus">疑似误判 {{ summary.out_of_scope_suspect }}</em>
+      </button>
+      <label v-if="filters.reason === 'out_of_scope'" class="chk">
+        <input type="checkbox" :checked="filters.suspected === '1'" @change="toggleSuspected($event.target.checked)" />
+        仅看疑似误判
+      </label>
       <select v-model="filters.kb_id" @change="loadList(1)">
         <option value="">知识库：全部</option>
         <option v-for="k in kbs" :key="k.id" :value="String(k.id)">{{ k.name }}</option>
@@ -51,7 +64,7 @@
         <tbody>
           <tr v-for="f in list" :key="f.id" :class="{ 'row-done': f.handled }">
             <td>
-              <span class="tag" :class="f.rating === 1 ? 'green' : 'red'">{{ f.rating === 1 ? '好评' : '差评' }}</span>
+              <span class="tag" :class="fbTag(f).cls">{{ fbTag(f).text }}</span>
               <div class="src" :class="'src-' + srcKind(f)">{{ sourceLabel(f) }}</div>
             </td>
             <td>
@@ -63,6 +76,9 @@
                 <span v-for="lb in f.reason_labels" :key="lb" class="tag amber reason-tag">{{ lb }}</span>
               </template>
               <span v-else class="muted">—</span>
+              <div v-if="f.suspected" :title="f.suspect_reason">
+                <span class="tag red reason-tag suspect-tag">疑似误判</span>
+              </div>
             </td>
             <td>
               <span v-if="f.rating === -1 && f.cause" class="tag" :class="causeClass(f.cause)">{{ causeLabel(f.cause) }}</span>
@@ -79,7 +95,7 @@
             <td>
               <span v-if="f.linked_case_id" class="tag green" :title="'已转为评测用例 #' + f.linked_case_id">已转用例</span>
               <span v-else-if="f.handled" class="tag">已处理</span>
-              <span v-else-if="f.rating === -1" class="tag red">未处理</span>
+              <span v-else-if="f.rating === -1 && !isOutOfScope(f)" class="tag red">未处理</span>
               <span v-else class="muted">—</span>
             </td>
             <td class="time">
@@ -107,12 +123,13 @@
 
 <script setup>
 import { useFb } from './context'
-import { srcKind, sourceLabel, causeLabel, causeClass } from './helpers'
+import { srcKind, sourceLabel, causeLabel, causeClass, fbTag, isOutOfScope } from './helpers'
 import { score as fmtScore, time as fmtTime } from '../../utils/format'
 
 const {
-  filters, list, total, page, pageSize, totalPages, loading, reasons, kbs,
+  filters, list, total, page, pageSize, totalPages, loading, reasons, kbs, summary,
   loadList, openFbDetail, openConv, toggleHandled, openReclassify,
+  openOutReview, toggleSuspected, onReasonChange,
 } = useFb()
 </script>
 
@@ -120,6 +137,13 @@ const {
 /* 筛选 */
 .filters { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
 .filters select { padding: 6px 8px; font-size: 12.5px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--text); max-width: 190px; }
+.review-btn { display: inline-flex; align-items: center; gap: 5px; }
+.review-btn.on { background: var(--primary-soft); border-color: var(--primary); color: var(--primary); font-weight: 600; }
+.review-btn em { font-style: normal; font-size: 11px; font-weight: 700; background: var(--line-soft); color: var(--text-2); border-radius: 9px; padding: 0 6px; }
+.review-btn em.sus { background: var(--danger-soft); color: var(--danger); }
+.chk { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; color: var(--text-2); cursor: pointer; }
+.chk input { margin: 0; }
+.suspect-tag { margin-top: 2px; }
 .kw-input { padding: 6px 10px; font-size: 12.5px; min-width: 170px; max-width: 240px; border: 1px solid var(--line); border-radius: 8px; }
 
 /* 表格 */

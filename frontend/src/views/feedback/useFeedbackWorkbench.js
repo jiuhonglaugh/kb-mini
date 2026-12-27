@@ -8,7 +8,7 @@ export function useFeedbackWorkbench(core) {
   const router = useRouter()
   const { days } = core
 
-  const filters = reactive({ rating: '-1', handled: 'all', cause: 'all', reason: '', kb_id: '', keyword: '' })
+  const filters = reactive({ rating: '-1', handled: 'all', cause: 'all', reason: '', kb_id: '', keyword: '', suspected: '' })
   const list = ref([])
   const total = ref(0)
   const page = ref(1)
@@ -59,6 +59,25 @@ export function useFeedbackWorkbench(core) {
     finally { rc.saving = false }
   }
 
+  // 库外待复核：进入/退出「只看 out_of_scope」，疑似误判（有命中却判库外）排最前
+  function openOutReview() {
+    const leaving = filters.reason === 'out_of_scope'
+    Object.assign(filters, {
+      rating: '-1', handled: 'all', cause: 'all', kb_id: '', keyword: '', suspected: '',
+      reason: leaving ? '' : 'out_of_scope',
+    })
+    core.tab.value = 'work'
+    return loadList(1)
+  }
+  function toggleSuspected(on) {
+    filters.suspected = on ? '1' : ''
+    return loadList(1)
+  }
+  function onReasonChange() {
+    if (filters.reason !== 'out_of_scope') filters.suspected = ''
+    return loadList(1)
+  }
+
   async function loadList(p) {
     if (p) page.value = p
     const r = await get('/api/feedback', {
@@ -66,6 +85,7 @@ export function useFeedbackWorkbench(core) {
         days: days.value, scope: scopeState.scope, page: page.value, page_size: pageSize,
         rating: filters.rating, handled: filters.handled, cause: filters.cause,
         reason: filters.reason || '', kb_id: filters.kb_id || '', keyword: filters.keyword || '',
+        suspected: filters.suspected === '1' ? '1' : '',
       },
     })
     list.value = r.items || []
@@ -140,6 +160,7 @@ export function useFeedbackWorkbench(core) {
     detailFb, conv, convDocs, myDatasets, canConvert,
     rc, canReclassify,
     loadList, openFbDetail, gotoHistory, toggleHandled, openConv, closeConv, doConvert,
+    openOutReview, toggleSuspected, onReasonChange,
     openReclassify, closeReclassify, toggleRcReason, doReclassify,
   }
 }

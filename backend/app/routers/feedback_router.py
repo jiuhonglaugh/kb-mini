@@ -59,12 +59,13 @@ def feedback_summary(days: int = 14, scope: str | None = None, kb_id: int | None
 def list_feedback(
     rating: str = "all", handled: str = "all", cause: str = "all",
     kb_id: str | None = None, reason: str | None = None, keyword: str | None = None,
+    suspected: str | None = None,
     days: int = 30, page: int = 1, page_size: int = 20, scope: str | None = None,
     user=Depends(auth.current_user),
 ):
     return feedback_service.list_feedback(
         user, scope=scope, rating=rating, handled=handled, cause=cause, kb_id=kb_id,
-        reason=reason, keyword=keyword, days=days, page=page, page_size=page_size,
+        reason=reason, keyword=keyword, suspected=suspected, days=days, page=page, page_size=page_size,
     )
 
 

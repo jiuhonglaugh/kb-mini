@@ -15,6 +15,11 @@
         <div class="ov-label">差评</div>
         <div class="ov-num bad">{{ summary.down }}</div>
         <div class="ov-sub">{{ summary.down_unhandled ? `其中 ${summary.down_unhandled} 条待处理` : '已全部处理' }}</div>
+        <div v-if="summary.out_of_scope" class="ov-sub out-line">
+          <button class="out-link" title="库外问题不计入差评率，点击进入「库外待复核」" @click="openOutReview">
+            另 {{ summary.out_of_scope }} 条库外待复核<template v-if="summary.out_of_scope_suspect"> · 疑似误判 {{ summary.out_of_scope_suspect }} 条</template>
+          </button>
+        </div>
       </div>
       <div class="ov-card">
         <div class="ov-label">差评归因</div>
@@ -58,7 +63,7 @@ import { useFb } from './context'
 import { pct } from '../../utils/format'
 import { useEchartGroup, useAutoResize } from '../../composables/useEcharts'
 
-const { summary } = useFb()
+const { summary, openOutReview } = useFb()
 const trendEl = ref(null)
 const { mount, disposeAll, resize } = useEchartGroup()
 
@@ -132,6 +137,9 @@ useAutoResize(resize, disposeAll)
 .ov-num.bad { color: var(--danger); }
 .ov-num.low { color: var(--danger); }
 .ov-sub { font-size: 11.5px; color: var(--muted); margin-top: 5px; line-height: 1.5; }
+.out-line { margin-top: 3px; }
+.out-link { border: none; background: transparent; padding: 0; font-size: 11.5px; color: var(--primary); cursor: pointer; }
+.out-link:hover { text-decoration: underline; }
 .ov-break { display: flex; flex-direction: column; gap: 3px; font-size: 12.5px; color: var(--text-2); margin-top: 2px; }
 .ov-break span { display: flex; align-items: center; gap: 6px; }
 .ov-break b { margin-left: auto; color: var(--text); font-size: 13.5px; }

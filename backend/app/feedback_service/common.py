@@ -113,6 +113,30 @@ def is_out_of_scope(row: dict) -> bool:
     return bool(codes) and all(c in NON_QUALITY_REASONS for c in codes)
 
 
+def is_suspected_misjudge(row: dict) -> bool:
+    """库外反馈是否疑似误判：被判为库外，但该次检索其实召回了片段或文档名。
+
+    库里本来没有的内容通常 hit=false；只要命中过片段（说明库里确实有相近内容），
+    就有「把库内问题误判为库外」的嫌疑，需要在「库外待复核」里人工确认。
+    """
+    if not is_out_of_scope(row):
+        return False
+    return bool(int(row.get("hit") or 0) or str(row.get("doc_names") or "").strip())
+
+
+def suspect_reason(row: dict) -> str:
+    """疑似误判的依据说明（给复核者看，非疑似返回空串）。"""
+    if not is_suspected_misjudge(row):
+        return ""
+    parts: list[str] = []
+    if int(row.get("hit") or 0):
+        parts.append(f"本次检索有命中，最高分 {float(row.get('top_score') or 0):.2f}")
+    names = str(row.get("doc_names") or "").strip()
+    if names:
+        parts.append(f"命中文档：{names}")
+    return "；".join(parts)
+
+
 # SQL 片段：排除「仅库外问题」的反馈（与 is_out_of_scope 同口径，供调参等 SQL 聚合复用）。
 # 仅当 reason 非空且去掉 out_of_scope 后没有其它有效原因时才排除；带其它原因的混合反馈仍按差评统计。
 NOT_OUT_OF_SCOPE_SQL = (
@@ -156,6 +180,9 @@ def _feedback_out(row: dict) -> dict:
         "rating": int(row["rating"]),
         "reason": codes,
         "reason_labels": reason_labels(codes),
+        "out_of_scope": is_out_of_scope(row),
+        "suspected": is_suspected_misjudge(row),
+        "suspect_reason": suspect_reason(row),
         "comment": row.get("comment") or "",
         "cause": row.get("cause") or "",
         "hit": bool(int(row.get("hit") or 0)),

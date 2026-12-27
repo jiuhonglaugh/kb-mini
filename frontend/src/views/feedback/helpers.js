@@ -26,6 +26,16 @@ export function causeLabel(c) {
 export function causeClass(c) {
   return c === 'no_hit' ? 'red' : c === 'low_score' ? 'amber' : ''
 }
+// 纯库外反馈：全部原因都是 out_of_scope（不计入差评率，只在「库外待复核」里查看）
+export function isOutOfScope(f) {
+  const rs = f.reason || []
+  return rs.length > 0 && rs.every(c => c === 'out_of_scope')
+}
+export function fbTag(f) {
+  if (f.rating === 1) return { text: '好评', cls: 'green' }
+  if (isOutOfScope(f)) return { text: '库外', cls: 'amber' }
+  return { text: '差评', cls: 'red' }
+}
 export function recallText(f) {
   if (!f.hit) return '未命中任何片段'
   const below = f.low_line !== null && f.low_line !== undefined && f.top_score < f.low_line

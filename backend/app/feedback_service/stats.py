@@ -13,6 +13,7 @@ from .common import (
     _last_days,
     _low_line,
     is_out_of_scope,
+    is_suspected_misjudge,
     reason_codes,
     reason_labels,
 )
@@ -73,7 +74,10 @@ def summary(user: dict, scope: str | None = "personal", days: Any = 14, kb_id: i
     info, days, labels, all_rows, kb_ids = _scoped_rows(user, scope, days, kb_id, default_days=14)
     # 库外问题（out_of_scope）只作为观测记录，不计入差评率 / 待处理 / 调参口径
     rows = [r for r in all_rows if not is_out_of_scope(r)]
-    out_of_scope = len(all_rows) - len(rows)
+    oos_rows = [r for r in all_rows if is_out_of_scope(r)]
+    out_of_scope = len(oos_rows)
+    # 其中「判为库外但本次检索其实有命中」的，疑似把库内问题误判成库外，需要人工复核
+    out_of_scope_suspect = sum(1 for r in oos_rows if is_suspected_misjudge(r))
     with get_db() as conn:
         kb_names = {int(r["id"]): r["name"] for r in conn.execute("SELECT id, name FROM knowledge_bases").fetchall()}
     total = len(rows)
@@ -145,6 +149,7 @@ def summary(user: dict, scope: str | None = "personal", days: Any = 14, kb_id: i
         "days": days, "scope": info["scope"], "scope_label": _scope_label(user, info),
         "total": total, "up": up, "down": down, "helpful_rate": helpful_rate,
         "down_unhandled": down_unhandled, "out_of_scope": out_of_scope,
+        "out_of_scope_suspect": out_of_scope_suspect,
         "down_breakdown": breakdown,
         "by_reason": by_reason,
         "by_track": {"plain": _track_out(by_track["plain"]), "rerank": _track_out(by_track["rerank"])},
@@ -179,6 +184,7 @@ def _decorate(rows: list[dict], kb_names: dict[int, str], kb_ids: list[int],
 def list_feedback(user: dict, scope: str | None = "personal", rating: Any = "all",
                   handled: Any = "all", cause: Any = "all", kb_id: Any = None,
                   reason: str | None = None, keyword: str | None = None,
+                  suspected: Any = None,
                   days: Any = 30, page: int = 1, page_size: int = 20) -> dict:
     _, days, _, rows, kb_ids = _scoped_rows(user, scope, days, None, default_days=30)
     kb_names = {}
@@ -202,10 +208,13 @@ def list_feedback(user: dict, scope: str | None = "personal", rating: Any = "all
     reason_f = str(reason or "").strip()
     kw = str(keyword or "").strip().lower()
 
-    show_out_of_scope = "out_of_scope" in reason_f
+    only_suspected = str(suspected or "").strip().lower() in ("1", "true", "yes", "on")
+    show_out_of_scope = ("out_of_scope" in reason_f) or only_suspected
     picked = []
     for r in rows:
         if is_out_of_scope(r) and not show_out_of_scope:
+            continue
+        if only_suspected and not is_suspected_misjudge(r):
             continue
         rt = int(r["rating"])
         if r_filter is not None and rt != r_filter:
@@ -224,7 +233,14 @@ def list_feedback(user: dict, scope: str | None = "personal", rating: Any = "all
                 continue
         picked.append(r)
 
-    picked.sort(key=lambda r: (int(r.get("handled") or 0), -int(r["id"])))
+    in_review = only_suspected or "out_of_scope" in reason_f
+    if in_review:
+        # 库外复核视图：疑似误判（有命中却判库外）排最前，同组内待处理优先
+        picked.sort(key=lambda r: (
+            0 if is_suspected_misjudge(r) else 1, int(r.get("handled") or 0), -int(r["id"]),
+        ))
+    else:
+        picked.sort(key=lambda r: (int(r.get("handled") or 0), -int(r["id"])))
     total = len(picked)
     try:
         page = max(1, int(page or 1))

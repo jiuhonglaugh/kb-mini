@@ -168,7 +168,7 @@ curl -s http://127.0.0.1:8010/api/health
 
 可用工具：`list_knowledge_bases`、`list_documents`、`retrieve`、`get_document`、`get_chunks`、`submit_feedback`。
 
-`retrieve` 响应带 `interaction_id`；模型判断「库里本应有相关内容却没召回」时，可调 `submit_feedback(interaction_id, rating=-1, reason="not_found", comment="...")` 自动回传（差评必须带原因代码），系统会把它纳入「反馈与调优」页的差评工作台与调参建议。检索为空或低分时应先用 `list_knowledge_bases` 核验文档清单：有相关文档却查不到就是真实召回缺陷，必须回传 `-1 / not_found`；清单里确实没有相关内容才属库外问题，是正常无答案，不要给差评（需要记录时回传 `reason=out_of_scope`，不计入差评率与调参建议）。误判可在差评工作台点「改判」修正。
+`retrieve` 响应带 `interaction_id`；模型判断「库里本应有相关内容却没召回」时，可调 `submit_feedback(interaction_id, rating=-1, reason="not_found", comment="...")` 自动回传（差评必须带原因代码），系统会把它纳入「反馈与调优」页的差评工作台与调参建议。检索为空或低分时应先用 `list_knowledge_bases` 核验文档清单：有相关文档却查不到就是真实召回缺陷，必须回传 `-1 / not_found`；只有检索完全没有命中且清单里确实没有相关内容才属库外问题，是正常无答案，不要给差评（需要记录时回传 `reason=out_of_scope` 并写明核验依据，不计入差评率与调参建议）；只要检索有命中就不得回传 `out_of_scope`。误判可在差评工作台的「库外待复核」里逐条查看（有命中却判库外的会标「疑似误判」排最前），点「改判」修正。
 
 推荐每次检索后都回传（有用也回 `rating=1`，`answer` 带上最终回答），否则统计里只有负样本。dsh 等 MCP Agent 的完整接入步骤、system prompt 示例，以及不走 MCP 的 REST 方式（`POST /api/feedback/interactions/{interaction_id}`，人工反馈需显式 `source: "user"`）见《部署与使用文档》7.16 第 5 小节。调参建议「一键应用」后的效果验证（前后 14 天反馈 / 召回对比 + A/B 对照，可撤销）同样在 `/feedback` 页查看。
 

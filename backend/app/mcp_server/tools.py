@@ -109,6 +109,8 @@ def retrieve(
          回答完成后仍须 submit_feedback(interaction_id, rating=-1, reason="not_found")，系统会计入差评率与调参建议；
       3) 清单里确实没有相关文档，且复检仍无结果 → 属于问题超出知识库覆盖范围：直接如实回答「知识库中没有相关信息」，
          不要给差评，也不必调用 submit_feedback；确需留痕可传 reason=out_of_scope（不计差评率与调参）。
+         注意：只有本次检索 hit=false（完全没有召回任何片段）才可能是库外问题；只要返回过片段，就说明库里
+         有相关内容，不属于库外，应按第 2 步给差评。
     """
     user = _user_from_ctx(ctx)
     # 未指定库但指定了文档：文档同属一个库时回填 kb_id，审计/库级参数能归属到该库
@@ -154,9 +156,14 @@ def submit_feedback(
     判定边界（先核验、再下结论，不要凭感觉）：
       - 库里本应有、却没查到 → 这就是真实召回缺陷，必须回传 rating=-1 + not_found / irrelevant_source 等原因，
         系统计入差评率、差评工作台与调参建议；不要因为「最终没答出来」就放过。
-      - 问题超出知识库覆盖范围（list_knowledge_bases 的文档清单里确实没有相关内容，降阈值/加 top_k 复检仍无结果）
-        → 属于正常「无答案」，不要给 -1 差评，也不必调用本工具；确需记录可用 reason=out_of_scope
-        （系统不计差评率/待处理/调参建议，仅在概览里单独计数）。
+      - 问题超出知识库覆盖范围（本次检索 hit=false 完全没召回，且 list_knowledge_bases 的文档清单里确实
+        没有相关内容，降阈值/加 top_k 复检仍无结果）→ 属于正常「无答案」，不要给 -1 差评，也不必调用本工具；
+        确需记录可用 reason=out_of_scope（系统不计差评率/待处理/调参建议，仅在「库外待复核」里单独列出，
+        由人工确认是否误判）。用 out_of_scope 时**必须在 comment 里写明核验依据**（查了哪些关键词、
+        文档清单里有什么），便于人工复核。
+      - 严禁在本次检索有命中片段（hit=true）的情况下回传 out_of_scope：有命中就说明库里有相关内容，
+        答不好属于 not_found / irrelevant_source / incomplete / wrong_answer 等真实差评。此类记录系统会被
+        标为「疑似误判」并要求复核，请一开始就给正确的原因。
       - not_found 仅表示「库里本应有却没找到」，不要用它表示库外问题。
     reason: 原因代码，多个用逗号分隔；rating=-1 时可选：
             not_found（库里本应有相关内容却没找到）、
