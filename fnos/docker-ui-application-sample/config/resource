@@ -1,0 +1,20 @@
+{
+  "docker-project": {
+    "projects": [
+      {
+        "name": "{appname}",
+        "path": "docker"
+      }
+    ]
+  },
+  "data-share": {
+    "shares": [
+      {
+        "name": "{appname}"
+      },
+      {
+        "name": "{appname}/data"
+      }
+    ]
+  }
+}

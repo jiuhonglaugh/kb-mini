@@ -45,11 +45,17 @@ class SecurityHeadersMiddleware:
         https = _is_https(scope)
         extra = [
             (b"x-content-type-options", b"nosniff"),
-            (b"x-frame-options", b"DENY"),
             (b"referrer-policy", b"no-referrer"),
             (b"permissions-policy", b"geolocation=(), camera=(), microphone=()"),
-            (b"content-security-policy", CSP.encode("ascii")),
         ]
+        if settings.allow_iframe_embed:
+            # 飞牛桌面客户端以 iframe 方式打开应用，需移除 X-Frame-Options 与
+            # frame-ancestors 'none'，否则页面会被浏览器拦截成灰屏/白屏。
+            csp = CSP.replace("frame-ancestors 'none'; ", "")
+            extra.append((b"content-security-policy", csp.encode("ascii")))
+        else:
+            extra.append((b"x-frame-options", b"DENY"))
+            extra.append((b"content-security-policy", CSP.encode("ascii")))
         if https and settings.hsts_max_age > 0:
             extra.append(
                 (b"strict-transport-security",

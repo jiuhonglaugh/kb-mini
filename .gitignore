@@ -38,3 +38,7 @@ _tmp_*
 
 # 文档修订前的旧备份（历史对照用，不再入库）
 *.md.bak-*
+
+# 飞牛 fpk 打包工具与产物（源目录 fnos/kb-mini 保留入库）
+fnos/fnpack.exe
+fnos/*.fpk

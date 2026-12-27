@@ -120,6 +120,9 @@ class Settings(BaseSettings):
     cookie_secure: str = "auto"
     # HSTS max-age（秒）；仅 HTTPS 请求下发，设 0 关闭
     hsts_max_age: int = 31536000
+    # 是否允许被飞牛桌面客户端等 iframe 嵌入；默认 False 保持 X-Frame-Options: DENY，
+    # 飞牛 fpk 部署时设为 true（ALLOW_IFRAME_EMBED=1），否则桌面窗口会被浏览器拒绝渲染。
+    allow_iframe_embed: bool = False
 
     @property
     def embedding_headers(self) -> dict[str, str]:

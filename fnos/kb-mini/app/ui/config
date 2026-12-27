@@ -1,0 +1,13 @@
+{
+  ".url": {
+    "kb-mini.Application": {
+      "title": "KB Mini 知识库",
+      "icon": "images/icon_{0}.png",
+      "type": "iframe",
+      "protocol": "http",
+      "port": "${wizard_port}",
+      "url": "/",
+      "allUsers": true
+    }
+  }
+}

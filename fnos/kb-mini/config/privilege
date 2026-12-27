@@ -1,0 +1,8 @@
+{
+  "defaults": {
+    "run-as": "package"
+  },
+  "username": "docker-kb-mini",
+  "groupname": "docker-kb-mini",
+  "join-groups": ["docker"]
+}

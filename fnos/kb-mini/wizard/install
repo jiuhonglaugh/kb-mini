@@ -1,0 +1,81 @@
+[
+  {
+    "stepTitle": "安装 KB Mini 知识库",
+    "items": [
+      {
+        "type": "tips",
+        "helpText": "KB Mini 是轻量自托管知识库，支持文档入库、语义检索、可选 AI 问答与 MCP 接入。<br>向量化与问答模型走外部 OpenAI 兼容接口，应用本身不内置模型；安装后可随时在「应用设置 → 配置」中修改端口与接口。"
+      },
+      {
+        "type": "text",
+        "field": "wizard_port",
+        "label": "Web 访问端口",
+        "initValue": "8010",
+        "helpText": "应用监听的端口，默认 8010。请勿与 NAS 上其他服务（如 5666、8000）冲突。",
+        "rules": [
+          { "required": true, "message": "请输入访问端口" },
+          { "pattern": "^[0-9]+$", "message": "端口必须为数字" }
+        ]
+      },
+      {
+        "type": "text",
+        "field": "wizard_image",
+        "label": "Docker 镜像",
+        "initValue": "zhujiuhong/kb-mini:latest",
+        "helpText": "默认使用官方镜像；如自行构建可改为自己的镜像名。",
+        "rules": [
+          { "required": true, "message": "请输入 Docker 镜像名" }
+        ]
+      }
+    ]
+  },
+  {
+    "stepTitle": "模型接口（可稍后配置）",
+    "items": [
+      {
+        "type": "tips",
+        "helpText": "以下均为可选项。留空也能完成安装并进入界面，之后可在「模型接口」页面填写；但检索与问答必须先配置 Embedding 接口。"
+      },
+      {
+        "type": "text",
+        "field": "wizard_embedding_url",
+        "label": "Embedding 接口地址",
+        "initValue": "",
+        "helpText": "OpenAI 兼容地址，例如 http://192.168.1.111:8000/v1"
+      },
+      {
+        "type": "password",
+        "field": "wizard_embedding_api_key",
+        "label": "Embedding API Key",
+        "initValue": "",
+        "helpText": "无认证服务可留空"
+      },
+      {
+        "type": "text",
+        "field": "wizard_embedding_model",
+        "label": "Embedding 模型名",
+        "initValue": "",
+        "helpText": "留空则启动时自动探测"
+      },
+      {
+        "type": "text",
+        "field": "wizard_qa_base_url",
+        "label": "问答 LLM 接口地址",
+        "initValue": "",
+        "helpText": "OpenAI 兼容地址，留空则不启用问答"
+      },
+      {
+        "type": "password",
+        "field": "wizard_qa_api_key",
+        "label": "问答 LLM API Key",
+        "initValue": ""
+      },
+      {
+        "type": "text",
+        "field": "wizard_qa_model",
+        "label": "问答 LLM 模型名",
+        "initValue": ""
+      }
+    ]
+  }
+]

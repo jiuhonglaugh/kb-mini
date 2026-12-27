@@ -1,0 +1,70 @@
+[
+  {
+    "stepTitle": "修改 KB Mini 配置",
+    "items": [
+      {
+        "type": "tips",
+        "helpText": "修改端口或模型接口后会自动重启容器，已有知识库、文档与检索记录全部保留。<br>模型接口留空表示沿用当前值；如需清空某项请到应用内「模型接口」页面操作。"
+      },
+      {
+        "type": "text",
+        "field": "wizard_port",
+        "label": "Web 访问端口",
+        "initValue": "",
+        "helpText": "留空表示沿用当前端口；填写新端口后会自动重启并同步桌面入口。",
+        "rules": [
+          { "pattern": "^[0-9]*$", "message": "端口必须为数字" }
+        ]
+      },
+      {
+        "type": "text",
+        "field": "wizard_image",
+        "label": "Docker 镜像",
+        "initValue": "",
+        "helpText": "留空表示沿用当前镜像；升级时可填新版本号或 latest"
+      },
+      {
+        "type": "text",
+        "field": "wizard_embedding_url",
+        "label": "Embedding 接口地址",
+        "initValue": "",
+        "helpText": "留空表示保持当前配置"
+      },
+      {
+        "type": "password",
+        "field": "wizard_embedding_api_key",
+        "label": "Embedding API Key",
+        "initValue": "",
+        "helpText": "留空表示保持当前配置"
+      },
+      {
+        "type": "text",
+        "field": "wizard_embedding_model",
+        "label": "Embedding 模型名",
+        "initValue": "",
+        "helpText": "留空表示保持当前配置"
+      },
+      {
+        "type": "text",
+        "field": "wizard_qa_base_url",
+        "label": "问答 LLM 接口地址",
+        "initValue": "",
+        "helpText": "留空表示保持当前配置"
+      },
+      {
+        "type": "password",
+        "field": "wizard_qa_api_key",
+        "label": "问答 LLM API Key",
+        "initValue": "",
+        "helpText": "留空表示保持当前配置"
+      },
+      {
+        "type": "text",
+        "field": "wizard_qa_model",
+        "label": "问答 LLM 模型名",
+        "initValue": "",
+        "helpText": "留空表示保持当前配置"
+      }
+    ]
+  }
+]

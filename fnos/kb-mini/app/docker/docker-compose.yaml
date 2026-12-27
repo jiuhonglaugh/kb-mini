@@ -1,0 +1,19 @@
+services:
+  kb-mini:
+    image: zhujiuhong/kb-mini:latest
+    container_name: fnos-kb-mini
+    network_mode: host
+    environment:
+      KB_DATA_DIR: /app/data
+      KB_FRONTEND_DIST: /app/frontend/dist
+      KB_SERVE_FRONTEND: "1"
+      ALLOW_IFRAME_EMBED: "1"
+      BACKUP_CONFIG: /app/data/config/config.json
+      SERVER_PORT: "8010"
+    volumes:
+      - "${TRIM_PKGVAR}/data:/app/data"
+    command:
+      - sh
+      - -c
+      - "mkdir -p /app/data/config /app/data/uploads /app/data/backups && exec uvicorn app.main:app --host 0.0.0.0 --port 8010 --no-server-header"
+    restart: unless-stopped

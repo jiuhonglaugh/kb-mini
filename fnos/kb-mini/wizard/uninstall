@@ -1,0 +1,21 @@
+[
+  {
+    "stepTitle": "卸载 KB Mini 知识库",
+    "items": [
+      {
+        "type": "radio",
+        "field": "wizard_uninstall_mode",
+        "label": "卸载方式",
+        "initValue": "keep",
+        "options": [
+          { "label": "保留数据卸载（推荐）：知识库、文档、向量索引、设置与备份全部保留，重装后继续可用", "value": "keep" },
+          { "label": "完全卸载（删除应用数据，不可恢复）：清空数据库、上传文件与备份配置", "value": "purge" }
+        ]
+      },
+      {
+        "type": "tips",
+        "helpText": "两种方式都不会删除 NAS 共享目录 / 外部存储中的原始文件；外部模型服务与 API Key 也不会被修改。"
+      }
+    ]
+  }
+]
