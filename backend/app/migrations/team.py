@@ -63,6 +63,7 @@ def _migrate_team(conn: sqlite3.Connection) -> None:
     for col, ddl in (
         ("scope_kb_id", "INTEGER"),
         ("team_id", "INTEGER"),
+        ("query_rewrite", "TEXT NOT NULL DEFAULT 'off'"),
     ):
         if col not in tcols:
             conn.execute(f"ALTER TABLE api_tokens ADD COLUMN {col} {ddl}")
@@ -72,6 +73,7 @@ def _migrate_team(conn: sqlite3.Connection) -> None:
         ("resource_type", "TEXT NOT NULL DEFAULT ''"),
         ("resource_id", "INTEGER NOT NULL DEFAULT 0"),
         ("capability", "TEXT NOT NULL DEFAULT ''"),
+        ("rewrite", "INTEGER NOT NULL DEFAULT 0"),
     ):
         if col not in acols:
             conn.execute(f"ALTER TABLE audit_logs ADD COLUMN {col} {ddl}")

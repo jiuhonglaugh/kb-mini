@@ -3,18 +3,24 @@ from __future__ import annotations
 
 from .authorization import doc_tree, permissions_out, set_permissions, token_summary
 from .common import (
+    REWRITE_MODE_LABELS,
+    REWRITE_MODES,
     TokenScope,
     _scope,
     apply,
     clear_scope,
     current_channel,
     current_scope,
+    current_token_rewrite,
     enter_scope,
+    normalize_rewrite_mode,
+    set_rewrite,
 )
 from .filtering import doc_allowed, scoped_doc_ids, scoped_kb_ids
 
 __all__ = [
     "TokenScope", "_scope", "current_scope", "enter_scope", "clear_scope", "apply", "current_channel",
+    "REWRITE_MODES", "REWRITE_MODE_LABELS", "normalize_rewrite_mode", "current_token_rewrite", "set_rewrite",
     "set_permissions", "token_summary", "permissions_out", "doc_tree",
     "scoped_doc_ids", "doc_allowed", "scoped_kb_ids",
 ]

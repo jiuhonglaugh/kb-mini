@@ -11,6 +11,7 @@ from ...config import settings
 from ...database import get_db
 from ..common import _cfg, _target_kb_rows
 from .common import _recall_snapshot, _record_interaction, recall_metrics
+from .rewrite import generate_variants, resolve_mode as resolve_rewrite_mode, rewrite_code
 from .search import apply_rerank, check_fingerprints, clip_snippet_acl, search_all
 
 
@@ -30,6 +31,7 @@ def retrieve(
     rerank: bool | None = None,
     rerank_profile_id: int | None = None,
     record: bool = True,
+    rewrite=None,
 ) -> dict:
     """检索。kb_ids/doc_ids 限定范围；按向量化接口分组检索后合并结果。
 
@@ -37,6 +39,8 @@ def retrieve(
     rerank：None=按用户设置自动（有可用接口则重排）；False=不重排；True=强制重排（无接口报 400）。
     rerank_profile_id：显式指定重排序接口（须本人可用）。
     record：False 时不写历史与审计（批量评测内部调用，避免污染真实使用记录）。
+    rewrite：问题改写覆盖（None=沿用 API Token 设置；True/"always" 总是改写；
+             False/"off" 关闭；"fallback" 低分兜底）。改写结果仅作补充召回，原始问题始终参与。
     """
     base_cfg = _cfg(user_id)
     t_start = time.perf_counter()
@@ -54,6 +58,15 @@ def retrieve(
         "enabled": False, "applied": False, "profile_id": 0, "profile_name": "",
         "model": "", "candidates": 0, "elapsed_ms": 0, "fallback_reason": "", "source": "",
     }
+    # 问题改写档位：单次请求参数 > 当前 Token 设置；评测等 record=False 调用强制关闭
+    rw_mode, rw_source = resolve_rewrite_mode(rewrite, allow=bool(record))
+    _rw_mode_token, _rw_token_name = token_scope.current_token_rewrite()
+    rw_meta: dict = {
+        "enabled": rw_mode != "off", "applied": False, "mode": rw_mode, "source": rw_source,
+        "token_name": _rw_token_name if rw_source == "token" else "",
+        "model": "", "elapsed_ms": 0, "fallback_reason": "", "variants": [],
+    }
+    rewrite_queries: list[str] = []
     embed_ms_acc = 0
 
     # token 权限：把范围收敛成 doc_ids 白名单。若受限且交集为空，必须短路成
@@ -75,6 +88,7 @@ def retrieve(
         return {
             "query": query, "hit": False, "items": [], "model_fingerprint": "none",
             "reason": "no_permission", "message": msg, "rerank": rr_meta,
+            "rewrite": rw_meta, "rewritten_queries": rewrite_queries,
             "interaction_id": None,
         }
     if restricted:
@@ -125,6 +139,60 @@ def retrieve(
             user_id, target_kbs, query, candidate_k, threshold, hybrid, doc_query,
             doc_ids, kb_id, embed_profile_id, base_cfg, test_cfg, test_row,
         )
+        # 问题改写：always 直接改写；fallback 仅在无命中或最高分低于低分线时触发。
+        # 改写结果只做「补充召回」：原始问题始终参与，合并时同一 chunk 取最高分。
+        need_rewrite = rw_mode == "always"
+        if rw_mode == "fallback":
+            low_line = (
+                float(getattr(settings, "query_rewrite_low_score", 0.0) or 0.0)
+                or float(getattr(settings, "recall_low_score", 0.45) or 0.45)
+            )
+            top0 = max((float(it.get("score") or 0) for it in items), default=0.0)
+            if not items or top0 < low_line:
+                need_rewrite = True
+            else:
+                rw_meta["fallback_reason"] = "not_low"
+        if need_rewrite:
+            rw = generate_variants(user_id, query, kb_ids, kb_id)
+            rw_meta["model"] = rw["model"]
+            rw_meta["elapsed_ms"] = rw["elapsed_ms"]
+            rw_meta["fallback_reason"] = rw["fallback_reason"]
+            if rw["variants"]:
+                vresults: list[tuple[str, list[dict]]] = []
+                for vq in rw["variants"]:
+                    try:
+                        v_items, _vfps, v_emb = search_all(
+                            user_id, target_kbs, vq, candidate_k, threshold, hybrid, doc_query,
+                            doc_ids, kb_id, embed_profile_id, base_cfg, test_cfg, test_row,
+                        )
+                    except Exception as e:  # noqa: BLE001 - 改写分支失败不影响原始召回结果
+                        rw_meta["fallback_reason"] = f"variant_search_failed: {str(e)[:80]}"
+                        break
+                    embed_ms_acc += v_emb
+                    vresults.append((vq, v_items))
+                    rw_meta["variants"].append({
+                        "query": vq, "hit_count": len(v_items),
+                        "top_score": max((float(x.get("score") or 0) for x in v_items), default=0.0),
+                    })
+                if vresults:
+                    for it in items:
+                        it["matched_query"] = ""
+                    merged: dict[int, dict] = {int(it["chunk_id"]): it for it in items}
+                    for vq, v_items in vresults:
+                        for vit in v_items:
+                            key = int(vit["chunk_id"])
+                            old = merged.get(key)
+                            if old is None or float(vit.get("score") or 0) > float(old.get("score") or 0):
+                                vit["matched_query"] = vq
+                                merged[key] = vit
+                    items = sorted(merged.values(), key=lambda x: -float(x.get("score") or 0))[:candidate_k]
+                    for idx, it in enumerate(items):
+                        it["recall_score"] = it["score"]
+                        it["rerank_score"] = None
+                        it["recall_rank"] = idx + 1
+                        it["rerank_rank"] = None
+                    rw_meta["applied"] = True
+                    rewrite_queries = [x["query"] for x in rw_meta["variants"]]
         items = apply_rerank(
             user_id, items, eff_top_k, rr_row, rr_meta, query, kb_min_score,
             record, channel, kb_id,
@@ -161,7 +229,9 @@ def retrieve(
     if record:
         auth.audit(
             user_id, eff_channel, "retrieve", f"kb={kb_id} doc={doc_query[:30]} q={query[:60]}",
-            team_id=audit_team_id, snapshot=_recall_snapshot(query, result["items"], rr_meta), **metrics,
+            team_id=audit_team_id,
+            snapshot=_recall_snapshot(query, result["items"], rr_meta, rw_meta), **metrics,
+            rewrite=rewrite_code(rw_meta),
             elapsed_ms=elapsed_ms,
             embed_ms=embed_ms_acc,
             rerank_ms=int(rr_meta.get("elapsed_ms") or 0),
@@ -176,5 +246,6 @@ def retrieve(
     return {
         "query": query, "hit": result["hit"], "items": result["items"],
         "model_fingerprint": fp, "reason": "", "message": "", "rerank": rr_meta,
+        "rewrite": rw_meta, "rewritten_queries": rewrite_queries,
         "interaction_id": interaction_id,
     }

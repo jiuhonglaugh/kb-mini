@@ -27,7 +27,12 @@
                   :class="{ 'row-active': active && active.id === t.id }"
                   @click="selectToken(t)"
                 >
-                  <td><b>{{ t.name }}</b></td>
+                  <td>
+                    <b>{{ t.name }}</b>
+                    <span v-if="t.query_rewrite && t.query_rewrite !== 'off'" class="rw-tag" :title="'服务端问题改写：' + (t.query_rewrite === 'always' ? '总是改写' : '低分兜底')">
+                      🧠 {{ t.query_rewrite === 'always' ? '总是改写' : '低分兜底' }}
+                    </span>
+                  </td>
                   <td>
                     <span class="scope-tag">{{ t.team_count ? `${t.team_count} 团队 · ` : '' }}{{ t.kb_count }} 库 / {{ t.doc_count }} 文档</span>
                     <span v-if="t.stale_count" class="stale-tag" :title="`${t.stale_count} 篇已授权文档因人员权限变更已失效`">⚠ {{ t.stale_count }} 失效</span>
@@ -75,6 +80,22 @@
           </div>
 
           <template v-else>
+            <div class="rw-box">
+              <div class="rw-head">
+                <b>🧠 问题改写</b>
+                <span class="hint">该 Token 调 retrieve / ask 时，服务端先用问答模型把问题改写成 1~3 条检索查询补充召回（原始问题始终参与）。</span>
+              </div>
+              <select
+                class="rw-select"
+                :value="active.query_rewrite || 'off'"
+                :disabled="rwSaving"
+                @change="changeRewrite($event.target.value)"
+              >
+                <option value="off">关闭（默认，不改写）</option>
+                <option value="fallback">低分兜底：无命中或最高分偏低时才改写重检</option>
+                <option value="always">总是改写：每次检索都生成 1~3 条改写查询</option>
+              </select>
+            </div>
             <p class="hint">按「团队 → 知识库 → 文档」勾选，最终范围自动与您的有效权限取交集；未勾选任何文档 = 无权访问。</p>
             <div v-if="staleDocs.length" class="stale-banner">
               <span>⚠ {{ staleDocs.length }} 篇已授权文档因人员权限变更失效，不再实际可访问；保存权限即可自动清理。</span>
@@ -208,6 +229,7 @@ const mcpModal = ref(false)
 const createdToken = ref(null)   // 新建成功后暂存的 token（含明文），供复制/前往授权使用
 const creating = ref(false)
 const active = ref(null)
+const rwSaving = ref(false)
 
 // 三层权限树：[{team_id, team_name, scope_key, expanded, kbs:[{kb_id, kb_name, access_level, allow_download, expanded, docs:[...]}]}]
 const tree = ref([])
@@ -392,6 +414,22 @@ async function savePerm(force = false) {
   }
 }
 
+async function changeRewrite(mode) {
+  if (!active.value || rwSaving.value) return
+  rwSaving.value = true
+  try {
+    const r = await put(`/api/auth/tokens/${active.value.id}/rewrite`, { mode })
+    toast(r?.message || '问题改写设置已保存', 'success')
+    await load()
+    const fresh = tokens.value.find(x => x.id === active.value.id)
+    if (fresh) active.value = fresh
+  } catch (e) {
+    await load()
+  } finally {
+    rwSaving.value = false
+  }
+}
+
 async function toggle(t) {
   try {
     const r = await post(`/api/auth/tokens/${t.id}/toggle`)
@@ -479,7 +517,13 @@ async function copy(text) {
 code { background: var(--line-soft); padding: 2px 6px; border-radius: 5px; font-size: 12px; }
 .search { max-width: 200px; }
 .scope-tag { background: var(--primary-soft, #eef2ff); color: var(--primary, #4f46e5); padding: 2px 8px; border-radius: 6px; font-size: 12px; }
+.rw-tag { display: inline-block; margin-left: 6px; background: #f3e8ff; color: #7e22ce; padding: 2px 6px; border-radius: 6px; font-size: 11px; vertical-align: middle; }
 .stale-tag { display: inline-block; margin-left: 6px; background: #fef3c7; color: #b45309; padding: 2px 6px; border-radius: 6px; font-size: 11px; }
+.rw-box { display: flex; flex-direction: column; gap: 7px; background: #f7f5ff; border: 1px solid #e3dbff; border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; flex-shrink: 0; }
+.rw-head { display: flex; flex-direction: column; gap: 3px; }
+.rw-head b { font-size: 13px; color: var(--text); }
+.rw-head .hint { margin: 0; font-size: 12px; line-height: 1.5; }
+.rw-select { width: 100%; max-width: 100%; }
 .stale-banner { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-shrink: 0; font-size: 12px; color: #92400e; background: #fffbeb; border: 1px solid #fde68a; border-radius: 8px; padding: 8px 10px; margin-bottom: 10px; line-height: 1.5; }
 .inline-btn { border: 0; background: transparent; color: var(--primary, #4f46e5); font-weight: 600; cursor: pointer; white-space: nowrap; padding: 0; }
 .ops button { margin-left: 6px; }

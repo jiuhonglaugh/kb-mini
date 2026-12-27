@@ -15,6 +15,22 @@ from dataclasses import dataclass, field
 
 from ..database import get_db
 
+# 问题改写档位：off=关闭；fallback=低分兜底（首次召回无命中或最高分偏低才改写重检）；always=总是改写
+REWRITE_MODES = ("off", "fallback", "always")
+REWRITE_MODE_LABELS = {"off": "关闭", "fallback": "低分兜底", "always": "总是改写"}
+
+
+def normalize_rewrite_mode(value) -> str:
+    """把布尔 / 字符串档位归一为 off / fallback / always。"""
+    if isinstance(value, bool):
+        return "always" if value else "off"
+    s = str(value or "").strip().lower()
+    if s in ("always", "on", "true", "1", "yes"):
+        return "always"
+    if s in ("fallback", "low", "auto"):
+        return "fallback"
+    return "off"
+
 
 @dataclass
 class TokenScope:
@@ -22,6 +38,7 @@ class TokenScope:
     user_id: int
     channel: str = "web"  # 当前请求来源：web / mcp，供 services 层写审计用
     _doc_ids: set[int] | None = field(default=None, repr=False)
+    _rewrite: tuple[str, str] | None = field(default=None, repr=False)
 
     def doc_ids(self) -> set[int]:
         """该 token 授权的文档 id 集合（一次请求内缓存）。"""
@@ -33,6 +50,21 @@ class TokenScope:
                 ).fetchall()
             self._doc_ids = {int(r["doc_id"]) for r in rows}
         return self._doc_ids
+
+    def rewrite_setting(self) -> tuple[str, str]:
+        """该 token 的问题改写档位与名称（一次请求内缓存）。"""
+        if self._rewrite is None:
+            with get_db() as conn:
+                row = conn.execute(
+                    "SELECT query_rewrite, name FROM api_tokens WHERE id=?",
+                    (self.token_id,),
+                ).fetchone()
+            if row is None:
+                self._rewrite = ("off", "")
+            else:
+                mode = normalize_rewrite_mode(row["query_rewrite"])
+                self._rewrite = (mode, str(row["name"] or ""))
+        return self._rewrite
 
 
 _scope: contextvars.ContextVar[TokenScope | None] = contextvars.ContextVar(
@@ -73,3 +105,28 @@ def current_channel() -> str:
     """当前访问渠道，供 services 层越权审计使用。"""
     scope = _scope.get()
     return scope.channel if scope is not None else "web"
+
+
+def current_token_rewrite() -> tuple[str, str]:
+    """当前请求所处 Token 的 (问题改写档位, Token 名称)；网页用户返回 ("", "")。"""
+    scope = _scope.get()
+    if scope is None:
+        return "", ""
+    return scope.rewrite_setting()
+
+
+def set_rewrite(user_id: int, token_id: int, mode: str) -> None:
+    """更新 Token 的问题改写档位；校验归属并刷新当前作用域缓存。"""
+    from fastapi import HTTPException
+
+    mode = normalize_rewrite_mode(mode)
+    with get_db() as conn:
+        cur = conn.execute(
+            "UPDATE api_tokens SET query_rewrite=? WHERE id=? AND user_id=?",
+            (mode, int(token_id), int(user_id)),
+        )
+        if cur.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Token 不存在")
+    scope = _scope.get()
+    if scope is not None and scope.token_id == int(token_id):
+        scope._rewrite = (mode, scope._rewrite[1] if scope._rewrite else "")

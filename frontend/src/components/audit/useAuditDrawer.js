@@ -16,7 +16,9 @@ export function useAuditDrawer(props, emit) {
 
   const items = computed(() => snapshot.value?.items || [])
   const snapshotRerank = computed(() => snapshot.value?.rerank || {})
+  const snapshotRewrite = computed(() => snapshot.value?.rewrite || null)
   const reranked = computed(() => Number(log.value?.rerank || 0) === 1)
+  const rewriteApplied = computed(() => !!snapshotRewrite.value?.applied)
   const isRecallAction = computed(() => ['retrieve', 'ask'].includes(log.value?.action || ''))
   const hasSnapshot = computed(() => snapshot.value !== null && snapshot.value !== undefined)
 
@@ -89,7 +91,7 @@ export function useAuditDrawer(props, emit) {
   return {
     loading, error, log, snapshot, lowLine,
     detailItem, detailRank, detailRerank, openDetail,
-    items, snapshotRerank, reranked, isRecallAction, hasSnapshot,
+    items, snapshotRerank, snapshotRewrite, reranked, rewriteApplied, isRecallAction, hasSnapshot,
     channelLabel, channelClass, queryText, fmt, fmtLine, rerankNote,
     fetchDetail,
   }

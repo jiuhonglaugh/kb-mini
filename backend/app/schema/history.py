@@ -59,6 +59,7 @@ CREATE TABLE IF NOT EXISTS audit_logs (
     avg_score  REAL    NOT NULL DEFAULT 0,   -- 平均相似度
     low_count  INTEGER NOT NULL DEFAULT 0,   -- 低于参考线的命中数（低分召回）
     rerank     INTEGER NOT NULL DEFAULT 0,   -- 0=未重排轨（融合分，recall_low_score）/ 1=重排轨（精排分，rerank_low_score）
+    rewrite    INTEGER NOT NULL DEFAULT 0,   -- 问题改写：0=未改写 / 1=低分兜底改写生效 / 2=总是改写生效
     kb_name    TEXT NOT NULL DEFAULT '',     -- 本次召回命中的知识库名快照（多个以、分隔）
     doc_names  TEXT NOT NULL DEFAULT '',     -- 本次召回命中的文档名快照（多个以、分隔）
     recall_snapshot BLOB,                    -- 召回明细快照（zlib 压缩 JSON：查询/片段/双分数/重排元信息），旧记录为 NULL

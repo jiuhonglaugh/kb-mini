@@ -14,6 +14,7 @@
             <span v-if="it.kb_name" class="rh-kb">{{ it.kb_name }}</span>
             <b :title="it.filename">{{ it.filename || '未知文档' }}</b>
             <span v-if="it.relevant" class="rh-tag ok">期望命中</span>
+            <span v-if="it.matched_query" class="rh-tag rw" :title="'由改写查询召回：' + it.matched_query">改写命中</span>
           </div>
           <div class="rh-sub">
             第 {{ (it.chunk_index ?? 0) + 1 }} 块
@@ -159,6 +160,7 @@ function onCardClick(it, i) {
 .rh-tag { font-size: 10px; font-weight: 700; border-radius: 6px; padding: 1px 6px; white-space: nowrap; }
 .rh-tag.low { color: #b26b00; background: #fff1d6; }
 .rh-tag.ok { color: #1a8a55; background: #e6f7ee; }
+.rh-tag.rw { color: #7e22ce; background: #f3e8ff; }
 .rh-detail {
   flex-shrink: 0; border: 1px solid var(--line); background: #fff; color: var(--text-2);
   font-size: 12px; border-radius: 7px; padding: 3px 9px; cursor: pointer; transition: all .15s;

@@ -73,6 +73,12 @@ class TokenOut(BaseModel):
     kb_count: int = 0   # 交集后覆盖的知识库数
     team_count: int = 0  # 交集后覆盖的团队数
     stale_count: int = 0  # 因人员权限变更而失效的授权文档数
+    query_rewrite: str = "off"  # 服务端问题改写档位：off / fallback / always
+
+
+class TokenRewriteIn(BaseModel):
+    """更新 Token 的问题改写档位。"""
+    mode: str = "off"
 
 
 class TokenCreatedOut(TokenOut):

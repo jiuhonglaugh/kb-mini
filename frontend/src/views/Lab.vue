@@ -16,6 +16,7 @@
         <span>阈值 {{ threshold }}</span>
         <span>混合{{ hybrid ? '开' : '关' }}</span>
         <span>重排{{ rerankOn ? '开' : '关' }}</span>
+        <span v-if="rewriteMode !== 'off'" class="param-rw">改写{{ rewriteMode === 'always' ? '总开' : '兜底' }}</span>
       </div>
       <button class="ghost param-btn" :class="{ on: paramsOpen }" @click="paramsOpen = !paramsOpen">⚙ 修改参数 {{ paramsOpen ? '▴' : '▾' }}</button>
     </div>
@@ -119,11 +120,20 @@
         <label class="check" :title="cfgDefaults.rerank ? '默认开启（跟随设置），可在此临时关闭做对比' : '默认关闭（跟随设置），可在此临时开启做对比'">
           <input v-model="rerankOn" type="checkbox" @change="touched.rerank = true" /> ✨ 重排序
         </label>
+        <label class="rw-field" title="仅本页测试用，不保存；API Token 的问题改写在「API Token」页为每个 Token 单独设置">
+          问题改写
+          <select v-model="rewriteMode">
+            <option value="off">关闭</option>
+            <option value="fallback">低分兜底（无命中/低分才改写）</option>
+            <option value="always">总是改写</option>
+          </select>
+        </label>
       </div>
       <p class="hint">
         ✨ 重排序：先粗排召回候选片段，再用重排序接口精排取 Top-K；未配置接口或调用失败时自动回退粗排，不影响检索与问答。
         <template v-if="!rerankProfiles.length && !teamRerankGroups.length">当前还没有可用的重排序接口，可在「模型接口」页（个人或团队）添加。</template>
       </p>
+      <p class="hint">🧠 问题改写：用已配置的问答模型把问题改写成 1~3 条检索查询补充召回（原始问题始终参与，不改写原文）；「低分兜底」只在无命中或最高分低于参考线时触发。未配置问答接口时自动跳过，不影响检索。</p>
       <p class="hint">向量化接口默认按各知识库创建时绑定的接口；仅当你确认接口与库向量兼容时才手动切换。</p>
       <p v-if="!qaEnabled" class="hint">问答未启用：可在「模型接口」配置问答接口与 API Key。</p>
       <div class="row panel-foot">
@@ -170,6 +180,20 @@
             <button v-if="items.length" class="ghost small" title="把本次问题与期望命中的资料固化为评测用例，之后可在「检索评测」里用不同参数回归对比" @click="openEvalModal">＋ 转为评测用例</button>
           </div>
           <div class="sources-scroll">
+            <div v-if="rewriteMeta && rewriteMeta.enabled" class="rw-meta" :class="rewriteMeta.applied ? 'ok' : 'warn'">
+              <template v-if="rewriteMeta.applied">
+                🧠 问题改写已生效（{{ rewriteModeLabel(rewriteMeta.mode) }}）
+                <template v-if="rewriteMeta.model">· {{ rewriteMeta.model }}</template>
+                · 改写 {{ rewriteMeta.variants.length }} 条查询 · 耗时 {{ rewriteMeta.elapsed_ms }}ms
+                <div class="rw-queries">
+                  <div v-for="(v, i) in rewriteMeta.variants" :key="i" class="rw-q">
+                    <span class="rw-idx">{{ i + 1 }}</span>{{ v.query }}
+                    <span class="rw-stat">命中 {{ v.hit_count }} 条<template v-if="v.top_score"> · top {{ Number(v.top_score).toFixed(3) }}</template></span>
+                  </div>
+                </div>
+              </template>
+              <template v-else>🧠 问题改写未生效：{{ rewriteReasonLabel(rewriteMeta.fallback_reason) }}</template>
+            </div>
             <div v-if="rerankMeta && rerankMeta.enabled" class="rr-meta" :class="rerankMeta.applied ? 'ok' : 'warn'">
               <template v-if="rerankMeta.applied">
                 ✨ 已重排序 · {{ rerankMeta.profile_name || '重排序接口' }}<template v-if="rerankMeta.model">（{{ rerankMeta.model }}）</template>
@@ -185,6 +209,7 @@
                   <b>[{{ (resultPage - 1) * resultPageSize + idx + 1 }}] <span v-if="it.kb_name" class="tag kb-tag">{{ it.kb_name }}</span> {{ it.filename }} · 第{{ it.chunk_index + 1 }}块</b>
                   <span class="tag" :title="rerankApplied ? '精排分（归一化）' + (it.rerank_score != null ? ' · 原始分 ' + it.rerank_score : '') : '召回分（向量 / 融合分）'">{{ it.score }}</span>
                   <span v-if="rerankApplied" class="tag score-recall" title="粗排分（向量 / 融合分）">粗排 {{ it.recall_score }}</span>
+                  <span v-if="rewriteMeta && rewriteMeta.applied" class="tag" :class="it.matched_query ? 'rw-hit' : 'score-recall'" :title="it.matched_query ? '由改写查询召回：' + it.matched_query : '由原始问题召回'">{{ it.matched_query ? '改写命中' : '原文命中' }}</span>
                 </div>
                 <pre class="chunk-text" :class="{ full: expandedItems.has(it.chunk_id) }" @click="toggleItem(it.chunk_id)">{{ it.content || '（无内容）' }}</pre>
                 <div class="result-actions-row">
@@ -314,6 +339,7 @@ const rerankProfiles = ref([])
 const teamRerankGroups = ref([])   // [{teamId, teamName, profiles:[...]}]
 const rerankProfileId = ref('')
 const rerankOn = ref(true)
+const rewriteMode = ref('off')   // 问题改写（仅本页测试，不持久化）：off / fallback / always
 // 表单里哪些项被本次手动改过（改过的项来源标「本页调整」，其余沿用默认）
 const touched = reactive({ top_k: false, threshold: false, hybrid: false, rerank: false })
 // 默认值的生效值与来源（personal=个人设置 / system=系统默认），来自 /api/config
@@ -322,6 +348,7 @@ const cfgDefaults = reactive({
   src: { top_k: 'system', threshold: 'system', hybrid: 'system', rerank: 'system' },
 })
 const rerankMeta = ref(null)       // 本次检索/问答返回的 rerank 元信息
+const rewriteMeta = ref(null)      // 本次检索/问答返回的问题改写元信息
 
 const scopeOpen = ref(false)   // 范围选择抽屉
 const paramsOpen = ref(false)  // 参数面板
@@ -560,6 +587,22 @@ function toggleExpandAll() {
   expandedItems.value = allExpanded.value ? new Set() : new Set(pagedItems.value.map(it => it.chunk_id))
 }
 
+function rewriteModeLabel(mode) {
+  if (mode === 'always') return '总是改写'
+  if (mode === 'fallback') return '低分兜底'
+  return '关闭'
+}
+function rewriteReasonLabel(reason) {
+  const r = String(reason || '')
+  if (!r) return '未触发'
+  if (r === 'no_llm') return '未配置可用的问答接口（需在「模型接口」配置并启用带 API Key 的问答接口）'
+  if (r === 'not_low') return '首次召回最高分不低于低分线，未触发低分兜底'
+  if (r === 'rewrite_empty') return '模型未返回有效的改写查询，已按原始问题检索'
+  if (r.startsWith('rewrite_failed')) return '改写调用失败，已回退原始问题检索：' + r.slice(r.indexOf(':') + 1).trim()
+  if (r.startsWith('variant_search_failed')) return '改写查询检索失败，已保留原始召回结果：' + r.slice(r.indexOf(':') + 1).trim()
+  return r
+}
+
 function fallbackLabel(reason) {
   if (!reason) return '重排序接口调用失败'
   if (reason === 'circuit_open') return '重排序接口连续失败已熔断，稍后自动恢复'
@@ -580,6 +623,7 @@ function payload() {
   // 重排序：默认不传，后端按用户设置自动决定；手动切换后才显式传布尔值
   if (rerankOn.value !== cfgDefaults.rerank) payload.rerank = rerankOn.value
   if (rerankProfileId.value) payload.rerank_profile_id = rerankProfileId.value
+  if (rewriteMode.value !== 'off') payload.rewrite = rewriteMode.value
   return payload
 }
 
@@ -606,6 +650,7 @@ const effParams = computed(() => {
     { label: '相似度阈值', value: String(threshold.value), source: touched.threshold ? 'form' : cfgDefaults.src.threshold },
     { label: '混合检索', value: hybrid.value ? '开' : '关', source: touched.hybrid ? 'form' : cfgDefaults.src.hybrid },
     { label: '重排序', value: rerankOn.value ? '开' : '关', source: touched.rerank ? 'form' : cfgDefaults.src.rerank },
+    { label: '问题改写', value: rewriteMode.value === 'always' ? '总是改写' : rewriteMode.value === 'fallback' ? '低分兜底' : '关闭', source: rewriteMode.value === 'off' ? 'system' : 'form' },
   ]
   const kb = singleKb.value
   if (embedProfileId.value) {
@@ -659,6 +704,7 @@ async function doRetrieve() {
     const r = await post('/api/retrieve', payload())
     items.value = r.items || []; modelFingerprint.value = r.model_fingerprint
     rerankMeta.value = r.rerank || null
+    rewriteMeta.value = r.rewrite || null
     resultPage.value = 1
   } catch (e) { /* 失败原因已由 api 层统一提示（含标题） */ }
   finally { busy.value = false; lastRunMs.value = Math.round(performance.now() - t0) }
@@ -677,6 +723,7 @@ async function doAsk() {
     answer.value = r.answer; items.value = r.sources || []
     qaId.value = Number(r.qa_id || 0); feedback.value = null
     rerankMeta.value = r.rerank || null
+    rewriteMeta.value = r.rewrite || null
     resultPage.value = 1
   } catch (e) { /* 失败原因已由 api 层统一提示（含标题） */ }
   finally { busy.value = false; lastRunMs.value = Math.round(performance.now() - t0) }
@@ -687,7 +734,7 @@ function applyAndRun() {
   else doRetrieve()
 }
 function clearResult() {
-  resultReady.value = false; answer.value = ''; items.value = []; rerankMeta.value = null; resultPage.value = 1
+  resultReady.value = false; answer.value = ''; items.value = []; rerankMeta.value = null; rewriteMeta.value = null; resultPage.value = 1
   qaId.value = 0; feedback.value = null; lastRunMs.value = null
   expandedItems.value = new Set()
   detailItem.value = null
@@ -816,6 +863,17 @@ function locate(it) {
 .chunk-toggle:hover { background: var(--primary-soft); }
 .kb-tag { background: #f0eaff; color: #7048c8; }
 .rr-meta { margin-bottom: 10px; padding: 8px 11px; border-radius: 9px; font-size: 12px; line-height: 1.55; }
+.rw-meta { margin: 0 0 8px; padding: 8px 10px; border-radius: 9px; font-size: 12px; line-height: 1.55; }
+.rw-meta.ok { background: #f7f2ff; border: 1px solid #d9c9ff; color: #5b3fb5; }
+.rw-meta.warn { background: #fff7e6; border: 1px solid #ffd591; color: #a86a00; }
+.rw-queries { margin-top: 6px; display: flex; flex-direction: column; gap: 4px; }
+.rw-q { display: flex; align-items: center; gap: 6px; background: #fff; border: 1px solid #e7ddff; border-radius: 7px; padding: 4px 7px; color: var(--text); word-break: break-word; }
+.rw-idx { width: 16px; height: 16px; border-radius: 50%; flex-shrink: 0; background: #efe9ff; color: #6b53c9; font-size: 10px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
+.rw-stat { margin-left: auto; font-size: 11px; color: var(--muted); white-space: nowrap; }
+.tag.rw-hit { background: #f3e8ff; color: #7e22ce; }
+.param-rw { color: #7e22ce; }
+.rw-field { display: inline-flex; align-items: center; gap: 6px; }
+.rw-field select { max-width: 190px; }
 .rr-meta.ok { background: #eefbf6; border: 1px solid #b8ecd8; color: #0e7a5f; }
 .rr-meta.warn { background: #fff7e6; border: 1px solid #ffd591; color: #a86a00; }
 .score-recall { background: #f2f3f8; color: #5b6478; }

@@ -10,12 +10,13 @@ from ... import auth, params, permissions, profiles
 from ...database import get_db
 from ..common import _cfg
 from ..retrieval import _recall_snapshot, recall_metrics, retrieve
+from ..retrieval.rewrite import rewrite_code
 
 
 def ask(user_id: int, kb_id: int | None, query: str, top_k=None, threshold=None, doc_query: str = "",
         kb_ids: list[int] | None = None, doc_ids: list[int] | None = None,
         embed_profile_id: int | None = None, qa_profile_id: int | None = None, channel: str = "web",
-        rerank: bool | None = None, rerank_profile_id: int | None = None) -> dict:
+        rerank: bool | None = None, rerank_profile_id: int | None = None, rewrite=None) -> dict:
     cfg = _cfg(user_id)
     t0 = time.perf_counter()
     eff_channel = auth.effective_channel(channel)
@@ -41,9 +42,11 @@ def ask(user_id: int, kb_id: int | None, query: str, top_k=None, threshold=None,
         user_id, kb_id, query, top_k, threshold, save=False, channel=eff_channel,
         doc_query=doc_query, kb_ids=kb_ids, doc_ids=doc_ids,
         embed_profile_id=embed_profile_id,
-        rerank=rerank, rerank_profile_id=rerank_profile_id,
+        rerank=rerank, rerank_profile_id=rerank_profile_id, rewrite=rewrite,
     )
     retrieval_ms = int((time.perf_counter() - t_r) * 1000)
+    rw_meta = r.get("rewrite") or {}
+    rewritten_queries = list(r.get("rewritten_queries") or [])
     # 与 retrieve 同一套解析（避免历史里记的参数和实际检索用的值不一致）
     prm = params.resolve(user_id, top_k=top_k, threshold=threshold, cfg=cfg)
     tk, th = prm["top_k"], prm["threshold"]
@@ -58,12 +61,14 @@ def ask(user_id: int, kb_id: int | None, query: str, top_k=None, threshold=None,
             qa_id = _save_qa(user_id, kb_id or 0, query, answer, tk, th, [], r["items"], qa_model,
                              rr_meta.get("model") or "", applied=bool(rr_meta.get("applied")))
         auth.audit(user_id, eff_channel, "ask", f"kb={kb_id} q={query[:60]} hit=0",
-                   team_id=ask_team_id, snapshot=_recall_snapshot(query, r["items"], rr_meta),
+                   team_id=ask_team_id, snapshot=_recall_snapshot(query, r["items"], rr_meta, rw_meta),
+                   rewrite=rewrite_code(rw_meta),
                    elapsed_ms=int((time.perf_counter() - t0) * 1000),
                    retrieval_ms=retrieval_ms,
                    rerank_ms=int(rr_meta.get("elapsed_ms") or 0),
                    **ask_metrics)
         return {"answer": answer, "sources": [], "hit": False, "rerank": rr_meta,
+                "rewrite": rw_meta, "rewritten_queries": rewritten_queries,
                 "qa_id": qa_id, "interaction_id": r.get("interaction_id")}
     from ... import llm
 
@@ -98,7 +103,8 @@ def ask(user_id: int, kb_id: int | None, query: str, top_k=None, threshold=None,
         qa_id = _save_qa(user_id, kb_id or 0, query, answer, tk, th, r["items"], r["items"], qa_model,
                          rr_meta.get("model") or "", applied=bool(rr_meta.get("applied")))
     auth.audit(user_id, eff_channel, "ask", f"kb={kb_id} q={query[:60]}",
-               team_id=ask_team_id, snapshot=_recall_snapshot(query, r["items"], rr_meta),
+               team_id=ask_team_id, snapshot=_recall_snapshot(query, r["items"], rr_meta, rw_meta),
+               rewrite=rewrite_code(rw_meta),
                elapsed_ms=int((time.perf_counter() - t0) * 1000),
                retrieval_ms=retrieval_ms,
                rerank_ms=int(rr_meta.get("elapsed_ms") or 0),
@@ -107,6 +113,7 @@ def ask(user_id: int, kb_id: int | None, query: str, top_k=None, threshold=None,
                tokens_out=int(usage.get("completion_tokens") or 0),
                **ask_metrics)
     return {"answer": answer, "sources": r["items"], "hit": True, "rerank": rr_meta,
+            "rewrite": rw_meta, "rewritten_queries": rewritten_queries,
             "qa_id": qa_id, "interaction_id": r.get("interaction_id")}
 
 

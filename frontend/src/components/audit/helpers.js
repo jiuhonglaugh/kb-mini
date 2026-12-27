@@ -58,3 +58,27 @@ export function buildRerankNote({ isRecallAction, reranked, m, itemsCount, lowLi
     text: `本次未使用重排序：片段按粗排（向量 / 融合）分排序，低分参考线按未重排轨（${lowLineText}）计算。`,
   }
 }
+
+// ---- 问题改写（Query Rewrite）展示辅助 ----
+export function rewriteModeLabel(mode) {
+  if (mode === 'always') return '总是改写'
+  if (mode === 'fallback') return '低分兜底'
+  return '关闭'
+}
+
+export function rewriteSourceLabel(source, tokenName) {
+  if (source === 'token') return tokenName ? `来源：Token「${tokenName}」设置` : '来源：Token 设置'
+  if (source === 'param') return '来源：本次请求参数'
+  return '来源：网页端默认'
+}
+
+export function rewriteReasonLabel(reason) {
+  const r = String(reason || '')
+  if (!r) return ''
+  if (r === 'no_llm') return '未配置可用的问答接口（需在「模型接口」配置并启用带 API Key 的问答接口）'
+  if (r === 'not_low') return '首次召回最高分不低于低分线，未触发低分兜底'
+  if (r === 'rewrite_empty') return '模型未返回有效的改写查询，已按原始问题检索'
+  if (r.startsWith('rewrite_failed')) return '改写调用失败，已回退原始问题检索：' + r.slice(r.indexOf(':') + 1).trim()
+  if (r.startsWith('variant_search_failed')) return '改写查询检索失败，已保留原始召回结果：' + r.slice(r.indexOf(':') + 1).trim()
+  return r
+}

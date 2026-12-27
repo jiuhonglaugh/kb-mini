@@ -71,6 +71,7 @@ def retrieve(payload: RetrieveIn, user=Depends(auth.current_user)):
         channel="web", doc_query=payload.doc_query or "", kb_ids=payload.kb_ids,
         doc_ids=payload.doc_ids, embed_profile_id=payload.embed_profile_id,
         rerank=payload.rerank, rerank_profile_id=payload.rerank_profile_id,
+        rewrite=payload.rewrite,
     )
 @router.post("/ask", response_model=AskOut)
 def ask(payload: AskIn, user=Depends(auth.current_user)):
@@ -81,6 +82,7 @@ def ask(payload: AskIn, user=Depends(auth.current_user)):
         doc_ids=payload.doc_ids, embed_profile_id=payload.embed_profile_id,
         qa_profile_id=payload.qa_profile_id,
         rerank=payload.rerank, rerank_profile_id=payload.rerank_profile_id,
+        rewrite=payload.rewrite,
     )
 @router.get("/kbs/{kb_id}/tests")
 def list_tests(

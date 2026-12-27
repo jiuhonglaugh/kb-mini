@@ -15,6 +15,7 @@ from .auth import (
     TokenOut,
     TokenPermissionsIn,
     TokenPermissionsOut,
+    TokenRewriteIn,
     UserCreateIn,
     UserOut,
     UserPasswordIn,
@@ -74,7 +75,7 @@ from .team import (
 __all__ = [
     "RegisterIn", "InitIn", "LoginIn", "UserOut", "UserCreateIn", "UserUpdateIn",
     "UserPasswordIn", "ChangePasswordIn", "TokenCreateIn", "TokenOut",
-    "TokenCreatedOut", "TokenPermissionsIn", "TokenPermissionsOut",
+    "TokenCreatedOut", "TokenPermissionsIn", "TokenPermissionsOut", "TokenRewriteIn",
     "KBCreateIn", "KBOut", "KBUpdateIn", "ChunkEditIn",
     "RetrieveIn", "RetrievedItem", "RetrieveOut", "AskIn", "AskOut",
     "TestRecordOut", "OkOut",

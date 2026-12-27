@@ -17,6 +17,8 @@ class RetrieveIn(BaseModel):
     embed_profile_id: int | None = None  # 测试时指定向量化接口（覆盖 KB 绑定）
     rerank: bool | None = None  # 重排序：None=按设置自动；False=不重排；True=强制（无接口报 400）
     rerank_profile_id: int | None = None  # 显式指定重排序接口（须本人可用）
+    # 问题改写覆盖：None=沿用 API Token 设置；True/"always" 总是改写；False/"off" 关闭；"fallback" 低分兜底
+    rewrite: bool | str | None = None
 
 
 class RetrievedItem(BaseModel):
@@ -35,6 +37,7 @@ class RetrievedItem(BaseModel):
     rerank_score: float | None = None  # 重排序接口原始分（未重排为 null）
     recall_rank: int | None = None  # 粗排候选池中的名次（重排前）
     rerank_rank: int | None = None  # 重排后名次（未重排为 null）
+    matched_query: str = ""  # 问题改写启用时：召回该片段的改写查询（空=原始问题召回）
 
 
 class RetrieveOut(BaseModel):
@@ -47,6 +50,9 @@ class RetrieveOut(BaseModel):
     reason: str = ""
     message: str = ""
     rerank: dict = Field(default_factory=dict)  # 重排元信息：enabled/applied/profile_id/model/candidates/elapsed_ms/fallback_reason
+    # 问题改写元信息：enabled/applied/mode/source/token_name/model/elapsed_ms/fallback_reason/variants
+    rewrite: dict = Field(default_factory=dict)
+    rewritten_queries: list[str] = Field(default_factory=list)  # 本次实际生效的改写查询
     # 外部渠道（MCP/REST）本次检索的交互 id，模型回答后把它回传给 submit_feedback 工具；web 渠道为 null
     interaction_id: int | None = None
 
@@ -63,6 +69,7 @@ class AskIn(BaseModel):
     qa_profile_id: int | None = None  # 测试时指定问答接口（默认取默认问答接口）
     rerank: bool | None = None  # 重排序：None=按设置自动；False=不重排；True=强制（无接口报 400）
     rerank_profile_id: int | None = None
+    rewrite: bool | str | None = None  # 问题改写覆盖：同 RetrieveIn.rewrite
 
 
 class AskOut(BaseModel):
@@ -70,6 +77,8 @@ class AskOut(BaseModel):
     sources: list[RetrievedItem]
     hit: bool
     rerank: dict = Field(default_factory=dict)
+    rewrite: dict = Field(default_factory=dict)
+    rewritten_queries: list[str] = Field(default_factory=list)
     qa_id: int | None = None            # 网页问答历史 id（仅 web 渠道），用于提交 👍/👎 反馈
     interaction_id: int | None = None   # 外部渠道检索交互 id（rest），供模型自动回传反馈
 

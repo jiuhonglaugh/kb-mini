@@ -97,8 +97,13 @@ def retrieve(
     threshold: float | None = None,
     hybrid: bool | None = None,
     rerank: bool | None = None,
+    rewrite: bool | None = None,
 ) -> str:
     """对知识库做语义检索，返回相关片段、得分与出处（可选取重排序精排）。
+
+    问题改写：若当前 API Token 开启了服务端问题改写（低分兜底 / 总是改写），检索时会自动用已配置的
+    问答模型生成 1~3 条检索查询补充召回，原始问题始终参与；返回里的 rewrite / rewritten_queries 可查看
+    是否生效及改写结果。rewrite 参数可单次覆盖：true=本次总是改写，false=本次不改写，不传沿用 Token 设置。
 
     范围：kb_id=指定知识库（可先用 list_knowledge_bases 确认文档所在库）；doc_ids=只在这些文档里检索；
     两者都不传时在你的全部可见知识库中检索（不必先猜 kb_id）。
@@ -117,7 +122,7 @@ def retrieve(
     eff_kb_id = kb_id if kb_id is not None else services.infer_kb_id(doc_ids)
     result = services.retrieve(
         user["id"], eff_kb_id, query, top_k, threshold, hybrid,
-        save=True, channel="mcp", doc_ids=doc_ids, rerank=rerank,
+        save=True, channel="mcp", doc_ids=doc_ids, rerank=rerank, rewrite=rewrite,
     )
     return json.dumps(result, ensure_ascii=False)
 

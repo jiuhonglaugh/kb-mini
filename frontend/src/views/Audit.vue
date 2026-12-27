@@ -35,6 +35,15 @@
           </select>
         </div>
         <div class="field">
+          <label>问题改写</label>
+          <select v-model="filters.rewrite">
+            <option value="">全部</option>
+            <option value="0">未改写</option>
+            <option value="1">兜底改写</option>
+            <option value="2">总是改写</option>
+          </select>
+        </div>
+        <div class="field">
           <label>动作</label>
           <input v-model="filters.action" placeholder="如 retrieve" @keyup.enter="apply" />
         </div>
@@ -87,7 +96,7 @@
               <th style="width:72px">渠道</th>
               <th style="width:150px">动作</th>
               <th style="width:80px">结果</th>
-              <th style="width:86px">是否重排</th>
+              <th style="width:112px">重排 / 改写</th>
               <th style="width:140px">召回评分</th>
               <th style="width:130px">命中知识库</th>
               <th>详情</th>
@@ -117,11 +126,12 @@
                 </span>
               </td>
               <td>
-                <template v-if="isRecallAction(row)">
+                <div v-if="isRecallAction(row)" class="track-tags">
                   <span class="tag" :class="isReranked(row) ? 'rr' : 'plain'" :title="isReranked(row) ? '本次检索经过重排序（精排分轨）' : '本次检索未经过重排序（融合分轨）'">
                     {{ isReranked(row) ? '已重排' : '未重排' }}
                   </span>
-                </template>
+                  <span v-if="isRewritten(row)" class="tag rw" :title="rewriteNote(row)">已改写</span>
+                </div>
                 <span v-else class="muted">—</span>
               </td>
               <td class="score-cell">
@@ -192,6 +202,7 @@
             <span v-if="actionLabel(row.action)" class="act-cn" :title="actionDesc(row.action)">{{ actionLabel(row.action) }}</span>
             <template v-if="isRecallAction(row)">
               <span class="tag" :class="isReranked(row) ? 'rr' : 'plain'">{{ isReranked(row) ? '已重排' : '未重排' }}</span>
+              <span v-if="isRewritten(row)" class="tag rw" :title="rewriteNote(row)">已改写</span>
             </template>
           </div>
           <div v-if="row.detail" class="ac-detail">{{ row.detail }}</div>
@@ -281,7 +292,7 @@ const showUserFilter = computed(() => isAdmin.value || users.value.length > 1)
 const dateRange = ref({ start: '', end: '' })
 
 const filters = reactive({
-  user_id: '', channel: '', rerank: '', action: '', status: '', keyword: '', kb_name: '', doc_name: '',
+  user_id: '', channel: '', rerank: '', rewrite: '', action: '', status: '', keyword: '', kb_name: '', doc_name: '',
 })
 const applied = reactive({ ...filters, date_from: '', date_to: '' })
 
@@ -322,6 +333,15 @@ function isRecallAction(row) {
 // 该条记录是否走了重排序轨（retrieve / ask 且后端标记 rerank=1）
 function isReranked(row) {
   return isRecallAction(row) && Number(row.rerank || 0) === 1
+}
+// 该条检索是否经过服务端问题改写（rewrite：0=未改写 / 1=低分兜底 / 2=总是改写）
+function isRewritten(row) {
+  return isRecallAction(row) && Number(row.rewrite || 0) > 0
+}
+function rewriteNote(row) {
+  return Number(row.rewrite || 0) === 2
+    ? '本题经过服务端问题改写（总是改写档位），可打开召回明细查看改写查询'
+    : '本题经过服务端问题改写（低分兜底触发），可打开召回明细查看改写查询'
 }
 // 召回明细抽屉：点击某条 retrieve / ask 记录的评分区域打开
 const activeLogId = ref(null)
@@ -516,7 +536,9 @@ onBeforeUnmount(() => {
 .score-btn:hover .score-go { color: var(--primary); transform: translateX(2px); }
 .score-btn.empty-hit { flex-direction: row; align-items: center; justify-content: space-between; gap: 4px; font-size: 11px; }
 .tag.rr { background: #e0f5f0; color: #0e7a5f; }
+.tag.rw { background: #f3e8ff; color: #7e22ce; }
 .tag.plain { background: #f2f3f8; color: #6b7390; }
+.track-tags { display: flex; flex-wrap: wrap; gap: 4px; }
 .ac-action { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .ac-action .tag.rr, .ac-action .tag.plain { font-size: 10px; padding: 1px 7px; border-radius: 9px; }
 .ac-detail-btn {

@@ -7,7 +7,7 @@ from ...database import get_db
 
 _SNAPSHOT_FIELDS = (
     "chunk_id", "doc_id", "filename", "kb_name", "chunk_index", "page", "heading_path",
-    "score", "recall_score", "rerank_score", "recall_rank", "rerank_rank",
+    "score", "recall_score", "rerank_score", "recall_rank", "rerank_rank", "matched_query",
 )
 _SNAPSHOT_MAX_ITEMS = 60
 _SNAPSHOT_MAX_CONTENT = 4000
@@ -46,10 +46,12 @@ def recall_metrics(items: list[dict], kb_id: int | None, reranked: bool = False)
     }
 
 
-def _recall_snapshot(query: str, items: list[dict] | None, rerank_meta: dict | None) -> dict:
+def _recall_snapshot(query: str, items: list[dict] | None, rerank_meta: dict | None,
+                     rewrite_meta: dict | None = None) -> dict:
     """构造审计用的召回明细快照（压缩后写入 audit_logs.recall_snapshot）。
 
     控制体积：最多 60 条、片段正文每条约 4000 字；其余字段（双分数、名次、出处）原样保留。
+    rewrite_meta：问题改写元信息（档位、来源、模型、耗时、改写查询与各自命中数）。
     """
     snap_items: list[dict] = []
     for it in (items or [])[:_SNAPSHOT_MAX_ITEMS]:
@@ -60,6 +62,17 @@ def _recall_snapshot(query: str, items: list[dict] | None, rerank_meta: dict | N
         row["content"] = content
         snap_items.append(row)
     meta = rerank_meta or {}
+    rw = rewrite_meta or {}
+    variants = []
+    for v in (rw.get("variants") or [])[:8]:
+        if isinstance(v, dict):
+            variants.append({
+                "query": str(v.get("query") or "")[:200],
+                "hit_count": int(v.get("hit_count") or 0),
+                "top_score": float(v.get("top_score") or 0),
+            })
+        elif isinstance(v, str):
+            variants.append({"query": v[:200], "hit_count": 0, "top_score": 0.0})
     return {
         "query": str(query or "")[:500],
         "items": snap_items,
@@ -71,6 +84,17 @@ def _recall_snapshot(query: str, items: list[dict] | None, rerank_meta: dict | N
             "candidates": int(meta.get("candidates") or 0),
             "elapsed_ms": int(meta.get("elapsed_ms") or 0),
             "fallback_reason": str(meta.get("fallback_reason") or ""),
+        },
+        "rewrite": {
+            "enabled": bool(rw.get("enabled")),
+            "applied": bool(rw.get("applied")),
+            "mode": str(rw.get("mode") or "off"),
+            "source": str(rw.get("source") or ""),
+            "token_name": str(rw.get("token_name") or ""),
+            "model": str(rw.get("model") or ""),
+            "elapsed_ms": int(rw.get("elapsed_ms") or 0),
+            "fallback_reason": str(rw.get("fallback_reason") or ""),
+            "variants": variants,
         },
     }
 

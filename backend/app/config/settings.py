@@ -45,6 +45,13 @@ class Settings(BaseSettings):
     # 召回质量参考线（未重排轨）：未经过重排序时，命中结果分数（向量+BM25 融合分）
     # 低于此值视为"低分召回"，用于 Dashboard 召回质量分析。
     recall_low_score: float = 0.45
+    # ---- 问题改写（按 API Token 三档开关：off / fallback / always，也可单次请求 rewrite 参数覆盖）----
+    # 单次改写调用问答 LLM 的超时（秒）；实际取 min(该值, 问答接口 timeout)
+    query_rewrite_timeout: float = 15.0
+    # 一次改写最多生成几条检索查询（不含原始问题）
+    query_rewrite_max_variants: int = 3
+    # 低分兜底阈值：首次召回无命中或最高分低于该值才触发改写；0 表示沿用 recall_low_score
+    query_rewrite_low_score: float = 0.0
 
     # ---- 重排序（可选精排层）----
     # 总开关；只有配置了可用的 rerank 接口才真正生效（无接口时行为与未开启一致）。

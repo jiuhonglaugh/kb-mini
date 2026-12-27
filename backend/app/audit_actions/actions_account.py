@@ -12,5 +12,6 @@ ACCOUNT_ACTIONS: list[dict] = [
     {"code": "get_token_permissions", "label": "查看 Token 授权", "desc": "查看令牌的文档可见范围", "group": "账号与登录"},
     {"code": "update_token_permissions", "label": "修改 Token 授权", "desc": "调整令牌的文档可见范围", "group": "账号与登录"},
     {"code": "token_doc_tree", "label": "Token 授权树", "desc": "查看令牌授权用的知识库 / 文档树", "group": "账号与登录"},
+    {"code": "update_token_rewrite", "label": "修改 Token 问题改写", "desc": "调整令牌的服务端问题改写档位（关闭 / 低分兜底 / 总是改写）", "group": "账号与登录"},
     {"code": "token_rest_denied", "label": "拒绝 Token 调 REST", "desc": "API Token 调用 REST 接口被拒（默认仅允许 MCP）", "group": "账号与登录"},
 ]

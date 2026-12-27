@@ -15,6 +15,7 @@
                 <template v-if="isRecallAction">
                   <span v-if="reranked" class="tag rr"><Sparkles :size="11" /> 已重排</span>
                   <span v-else class="tag plain">未重排</span>
+                  <span v-if="rewriteApplied" class="tag rw"><Brain :size="11" /> 已改写</span>
                 </template>
                 <span v-if="log.status === 'denied'" class="tag red">已拒绝</span>
               </div>
@@ -40,6 +41,7 @@
 
             <template v-else-if="log">
               <AuditSummary />
+              <AuditRewriteCard />
               <AuditRecallList />
             </template>
           </div>
@@ -61,9 +63,10 @@
 
 <script setup>
 import { provide } from 'vue'
-import { X, ScrollText, Sparkles, AlertCircle } from 'lucide-vue-next'
+import { X, ScrollText, Sparkles, AlertCircle, Brain } from 'lucide-vue-next'
 import RecallDetail from './RecallDetail.vue'
 import AuditSummary from './audit/AuditSummary.vue'
+import AuditRewriteCard from './audit/AuditRewriteCard.vue'
 import AuditRecallList from './audit/AuditRecallList.vue'
 import { AUDIT_KEY } from './audit/context'
 import { useAuditDrawer } from './audit/useAuditDrawer'
@@ -78,7 +81,7 @@ provide(AUDIT_KEY, ctx)
 
 const {
   loading, error, log, detailItem, detailRank, detailRerank,
-  snapshotRerank, reranked, isRecallAction, channelLabel, channelClass, fetchDetail,
+  snapshotRerank, rewriteApplied, reranked, isRecallAction, channelLabel, channelClass, fetchDetail,
 } = ctx
 </script>
 
@@ -115,6 +118,7 @@ const {
 }
 .tag { display: inline-flex; align-items: center; gap: 4px; }
 .tag.rr { background: #e0f5f0; color: #0e7a5f; }
+.tag.rw { background: #f3e8ff; color: #7e22ce; }
 .tag.plain { background: #eef0f6; color: #6b7390; }
 .tag.green { background: #e6f7ee; color: #1a8a55; }
 .tag.amber { background: #fff4e0; color: #b26b00; }

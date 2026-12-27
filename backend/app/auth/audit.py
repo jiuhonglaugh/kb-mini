@@ -24,6 +24,7 @@ def audit(
     doc_names: str = "",
     team_id: int = 0,
     rerank: int = 0,
+    rewrite: int = 0,
     snapshot: dict | None = None,
     resource_type: str = "",
     resource_id: int = 0,
@@ -66,15 +67,15 @@ def audit(
         conn.execute(
             """INSERT INTO audit_logs
                (user_id, channel, action, detail, ip, status, kb_id, hit_count, top_score, avg_score, low_count, kb_name, doc_names,
-                team_id, resource_type, resource_id, capability, rerank, recall_snapshot,
+                team_id, resource_type, resource_id, capability, rerank, rewrite, recall_snapshot,
                 elapsed_ms, retrieval_ms, embed_ms, rerank_ms, llm_ms, tokens_in, tokens_out)
-               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (
                 user_id, ch, action, detail, ip, status,
                 int(kb_id), int(hit_count), float(top_score), float(avg_score), int(low_count),
                 kb_name or "", doc_names or "",
                 int(team_id), resource_type or "", int(resource_id), capability or "",
-                int(rerank or 0), blob,
+                int(rerank or 0), int(rewrite or 0), blob,
                 max(0, int(elapsed_ms or 0)), max(0, int(retrieval_ms or 0)),
                 max(0, int(embed_ms or 0)), max(0, int(rerank_ms or 0)), max(0, int(llm_ms or 0)),
                 max(0, int(tokens_in or 0)), max(0, int(tokens_out or 0)),

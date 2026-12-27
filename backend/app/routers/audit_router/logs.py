@@ -27,6 +27,7 @@ def list_audit_logs(
     date_to: str | None = None,
     scope: str | None = None,
     rerank: int | None = None,
+    rewrite: int | None = None,
     user=Depends(_require_audit_access),
 ):
     """分页查询审计日志。
@@ -38,6 +39,7 @@ def list_audit_logs(
     - 空间维度（personal / team:<id>）仅用于收敛范围；团队 owner/admin 也不因角色越权查看同团队他人记录。
       记录归属由 audit_logs.team_id 或关联知识库的 team_id 判定。
     - rerank：0=未重排 / 1=已重排，按召回评分所属轨道筛选。
+    - rewrite：0=未改写 / 1=低分兜底改写生效 / 2=总是改写生效。
     - action / kb_name / doc_name 支持模糊匹配；
       keyword 匹配动作/详情/IP/用户名/知识库名/文档名。
     """
@@ -88,6 +90,9 @@ def list_audit_logs(
     if rerank is not None:
         where.append("a.rerank=?")
         args.append(1 if int(rerank) else 0)
+    if rewrite is not None:
+        where.append("a.rewrite=?")
+        args.append(max(0, int(rewrite)))
     if kb_name and kb_name.strip():
         where.append("a.kb_name LIKE ?")
         args.append(f"%{kb_name.strip()}%")
@@ -127,7 +132,7 @@ def list_audit_logs(
             f"""SELECT a.id, a.user_id, u.username, a.channel, a.action,
                        a.detail, a.ip, a.status, a.created_at,
                        a.kb_id, a.hit_count, a.top_score, a.avg_score, a.low_count,
-                       a.kb_name, a.doc_names, a.rerank,
+                       a.kb_name, a.doc_names, a.rerank, a.rewrite,
                        CASE WHEN a.recall_snapshot IS NULL THEN 0 ELSE 1 END AS has_snapshot,
                        COALESCE(NULLIF(a.team_id,0), k.team_id, 0) AS team_id,
                        t.name AS team_name,
@@ -167,7 +172,7 @@ def get_audit_log_detail(log_id: int, user=Depends(_require_audit_access)):
         row = conn.execute(
             """SELECT a.id, a.user_id, u.username, a.channel, a.action, a.detail, a.ip,
                       a.status, a.created_at, a.kb_id, a.hit_count, a.top_score,
-                      a.avg_score, a.low_count, a.kb_name, a.doc_names, a.rerank,
+                      a.avg_score, a.low_count, a.kb_name, a.doc_names, a.rerank, a.rewrite,
                       a.recall_snapshot,
                       COALESCE(NULLIF(a.team_id,0), k.team_id, 0) AS team_id,
                       t.name AS team_name, k.name AS kb_display_name

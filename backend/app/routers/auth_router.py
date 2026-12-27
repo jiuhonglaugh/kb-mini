@@ -19,6 +19,7 @@ from ..schemas import (
     TokenOut,
     TokenPermissionsIn,
     TokenPermissionsOut,
+    TokenRewriteIn,
     UserOut,
 )
 
@@ -153,7 +154,7 @@ def list_tokens(user=Depends(auth.current_user)):
     auth.audit(user["id"], "web", "list_tokens")
     with get_db() as conn:
         rows = conn.execute(
-            """SELECT id, name, prefix, created_at, last_used_at, revoked
+            """SELECT id, name, prefix, created_at, last_used_at, revoked, query_rewrite
                FROM api_tokens WHERE user_id=? ORDER BY id DESC""",
             (user["id"],),
         ).fetchall()
@@ -172,6 +173,7 @@ def list_tokens(user=Depends(auth.current_user)):
                 kb_count=summary["kb_count"],
                 team_count=summary.get("team_count", 0),
                 stale_count=summary.get("stale_count", 0),
+                query_rewrite=token_scope.normalize_rewrite_mode(r["query_rewrite"]),
             )
         )
     return result
@@ -235,6 +237,17 @@ def update_token_permissions(
     token_scope.set_permissions(user["id"], token_id, payload.doc_ids)
     auth.audit(user["id"], "web", "update_token_permissions", f"token={token_id} docs={len(payload.doc_ids)}")
     return TokenPermissionsOut(**token_scope.permissions_out(user["id"], token_id))
+
+
+@router.put("/tokens/{token_id}/rewrite", response_model=OkOut)
+def update_token_rewrite(token_id: int, payload: TokenRewriteIn, user=Depends(auth.current_user)):
+    """更新 Token 的服务端问题改写档位：off / fallback / always。"""
+    raw = str(payload.mode or "").strip().lower()
+    if raw not in token_scope.REWRITE_MODES:
+        raise HTTPException(status_code=400, detail="问题改写档位只能是 off / fallback / always")
+    token_scope.set_rewrite(user["id"], token_id, raw)
+    auth.audit(user["id"], "web", "update_token_rewrite", f"token={token_id} rw={raw}")
+    return OkOut(message=f"问题改写已设为：{token_scope.REWRITE_MODE_LABELS[raw]}")
 
 
 @router.get("/tokens/doc-tree")
