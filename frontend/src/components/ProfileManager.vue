@@ -77,7 +77,7 @@
           <div class="field full">
             <label>接口地址（{{ isRerank ? '指向 /rerank 或服务根地址' : 'OpenAI 兼容，指向 /v1' }}）</label>
             <div class="input-with-btn">
-              <input v-model="draft.base_url" placeholder="http://192.168.1.111:8000/v1" />
+              <input v-model="draft.base_url" placeholder="http://<host>:8000/v1" />
               <button type="button" class="ghost" @click="fetchModels" :disabled="fetching">{{ fetching ? '获取中…' : '获取模型' }}</button>
             </div>
           </div>

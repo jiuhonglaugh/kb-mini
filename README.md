@@ -94,11 +94,11 @@ python run.py
 ```
 
 启动日志会打印 embedding 探测结果，例如：
-`[embedding] model=bge-small-zh-v1.5 dim=512 style=openai url=http://192.168.1.111:8000/v1`
+`[embedding] model=bge-small-zh-v1.5 dim=512 style=openai url=http://192.168.1.10:8000/v1`
 
 访问 `http://<host>:8010/api/health` 确认。
 
-> 端口约定：**8000 = 本机向量化服务**（192.168.1.111:8000），**8010 = 本后端**。两者可同时运行，互不冲突。如需改端口，改 `.env` 的 `SERVER_PORT`。
+> 端口约定：**8000 = 本机向量化服务示例端口**，**8010 = 本后端**。两者可同时运行，互不冲突。如需改端口，改 `.env` 的 `SERVER_PORT`。
 
 ### 2. 前端
 
@@ -132,7 +132,7 @@ curl -s http://127.0.0.1:8010/api/health
 
 ## Embedding 适配说明
 
-当前内网服务：`http://192.168.1.111:8000/v1/embeddings`
+配置示例：`http://<host>:8000/v1/embeddings`
 
 适配层做了三件事，换服务基本不用改代码：
 

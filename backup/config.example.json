@@ -57,7 +57,7 @@
       "name": "minio",
       "type": "s3",
       "enabled": false,
-      "endpoint": "http://192.168.1.111:9000",
+      "endpoint": "http://<host>:9000",
       "bucket": "kb-backups",
       "region": "us-east-1",
       "access_key": "${S3_ACCESS_KEY}",

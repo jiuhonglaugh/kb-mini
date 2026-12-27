@@ -22,8 +22,8 @@ class Settings(BaseSettings):
     jwt_expire_hours: int = 24
 
     # ---- Embedding：兼容有 / 无认证两种模式 ----
-    # 目标：http://192.168.1.111:8000/v1/embeddings（OpenAI 兼容、无认证）
-    embedding_base_url: str = "http://192.168.1.111:8000/v1"
+    # OpenAI 兼容的 Embedding 接口地址（如 http://<host>:8000/v1）；留空表示尚未配置，需在安装向导或「模型接口」页填写
+    embedding_base_url: str = ""
     embedding_api_key: str = ""  # 留空 => 请求不带 Authorization 头
     embedding_model: str = ""  # 留空 => 启动时从 /models 自动探测
     embedding_dimensions: int = 0  # 0 => 启动时用探测文本取向量长度自动确定
@@ -85,7 +85,7 @@ class Settings(BaseSettings):
     # DNS rebinding 白名单：局域网客户端用 IP 访问 /mcp 时必须放行其 Host。
     # 逗号分隔，支持 "host" / "host:port" / "host:*"，也支持 CIDR 网段（如 192.168.1.0/24
     # 或 192.168.1.0/24:8010）；CIDR 由 mcp_server 扩展 Host 校验支持，不能用 * 当 IP 段通配。
-    mcp_allowed_hosts: str = "192.168.1.234:*"
+    mcp_allowed_hosts: str = ""
     # 关闭 DNS rebinding 保护 => 允许任意 Host 访问 /mcp（适合内网全开放场景）。
     # 默认 False 保持保护；设 MCP_DISABLE_DNS_REBINDING=true 后放行所有 IP。
     mcp_disable_dns_rebinding: bool = False

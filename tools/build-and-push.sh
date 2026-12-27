@@ -9,7 +9,7 @@ TAG="${1:-latest}"
 IMAGE="zhujiuhong/kb-mini:${TAG}"
 
 echo "==> 无缓存构建 ${IMAGE}"
-docker build --no-cache --build-arg REGISTRY=docker.io/library -t "$IMAGE" .
+docker build --no-cache -t "$IMAGE" .
 
 echo "==> 镜像内前端入口文件："
 docker run --rm --entrypoint sh "$IMAGE" -c 'grep -o "index-[A-Za-z0-9_-]*\.js" /app/frontend/dist/index.html'

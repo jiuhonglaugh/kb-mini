@@ -41,7 +41,7 @@
         "field": "wizard_embedding_url",
         "label": "Embedding 接口地址",
         "initValue": "",
-        "helpText": "OpenAI 兼容地址，例如 http://192.168.1.111:8000/v1"
+        "helpText": "OpenAI 兼容地址，例如 http://192.168.1.10:8000/v1"
       },
       {
         "type": "password",
