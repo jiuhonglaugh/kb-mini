@@ -75,6 +75,13 @@ python tools/gen_docs.py --check   # 只校验（不一致退出码 1；backend/
 
 新增审计动作：先在 `audit_actions/actions_*.py` 对应分组登记（动作名 / 中文标签 / 说明 / 分组），再在代码里 `auth.audit(...)`；`docs_gen_test.py` 会静态扫描全部审计调用，漏登记会直接报出动作名。新增调参规则：在 `tuning_service/common.py` 的 `RULES` 加一条并在 `suggestions.py` 的 `suggestions()` 里 `add(...)`，级别不一致同样会被测试拦下。
 
+## 获取与安装（Git 仓库 · 飞牛 fpk · Docker 镜像）
+
+- **GitHub 仓库**：<https://github.com/jiuhonglaugh/kb-mini>（私有仓库，需授权）｜**Releases**：<https://github.com/jiuhonglaugh/kb-mini/releases>（最新 `v1.0.4`，资产 `kb-mini.fpk`）｜仓库内安装包：`fnos/kb-mini.fpk`
+- **飞牛 fnOS 安装包**：应用中心 →「手动安装」→ 选 `kb-mini.fpk`，向导里填端口（默认 8010）与模型接口即可
+- **Docker 镜像**：`zhujiuhong/kb-mini:latest`（<https://hub.docker.com/r/zhujiuhong/kb-mini>），推送代码后由 GitHub Actions 自动构建
+- 详细步骤（包信息、安装 / 改配置 / 升级 / 卸载、常见问题、重新打包 fpk）见 [获取与安装指南.md](./获取与安装指南.md)
+
 ## 快速开始
 
 > 生产部署、全部参数、升级迁移（含团队知识库版升级 Runbook → 第 11 章）、Docker 与 Docker Compose 部署（第 10 章）、PWA 安装（7.13）、重排序（7.14）、检索评测（7.15）、反馈闭环与调参建议（7.16）、文档原地更新与历史引用保护（7.17）、问题改写（7.20）、备份恢复等完整内容见 [部署与使用文档.md](./部署与使用文档.md)。
