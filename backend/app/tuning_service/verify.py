@@ -34,7 +34,7 @@ def _window_metrics(conn, kb_id: int, start: str | None, end: str | None) -> dic
         params.append(end)
     f = conn.execute(
         f"SELECT COUNT(*) AS total, SUM(CASE WHEN rating=1 THEN 1 ELSE 0 END) AS up "
-        f"FROM feedback WHERE {cond}", params,
+        f"FROM feedback WHERE {cond} AND (reason IS NULL OR reason NOT LIKE '%out_of_scope%')", params,
     ).fetchone()
     total = int(f["total"] or 0)
     up = int(f["up"] or 0)

@@ -17,12 +17,15 @@ REASONS: dict[str, str] = {
     "irrelevant_source": "引用的来源不相关",
     "outdated": "内容已过时",
     "unclear": "表达不清 / 格式差",
+    "out_of_scope": "问题超出知识库覆盖范围（库里本来就没有，非召回缺陷）",
     "other": "其他",
 }
 # Agent 模型自动回传推荐使用的原因（校验仍走 REASONS 全量字典）
 MODEL_REASONS: tuple[str, ...] = (
-    "not_found", "irrelevant_source", "incomplete", "wrong_answer", "other",
+    "not_found", "irrelevant_source", "incomplete", "wrong_answer", "out_of_scope", "other",
 )
+# 非质量差评：仅用于记录「库里本来就没有」，不计入差评率、工作台待处理与调参建议
+NON_QUALITY_REASONS: frozenset[str] = frozenset({"out_of_scope"})
 MAX_COMMENT = 500
 MAX_ANSWER = 4000
 MAX_REASON_ITEMS = 8
@@ -102,6 +105,12 @@ def reason_codes(stored: str | None) -> list[str]:
 
 def reason_labels(codes: list[str]) -> list[str]:
     return [REASONS.get(c, c) for c in codes]
+
+
+def is_out_of_scope(row: dict) -> bool:
+    """该反馈是否只表示「问题超出知识库覆盖范围」，不属于检索质量差评。"""
+    codes = reason_codes(row.get("reason"))
+    return bool(codes) and all(c in NON_QUALITY_REASONS for c in codes)
 
 
 def reasons_catalog() -> list[dict]:

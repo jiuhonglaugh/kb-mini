@@ -12,6 +12,7 @@ from .common import (
     _in_clause,
     _last_days,
     _low_line,
+    is_out_of_scope,
     reason_codes,
     reason_labels,
 )
@@ -69,7 +70,10 @@ def _scoped_rows(user: dict, scope: str | None, days: Any, kb_id: int | None = N
 
 
 def summary(user: dict, scope: str | None = "personal", days: Any = 14, kb_id: int | None = None) -> dict:
-    info, days, labels, rows, kb_ids = _scoped_rows(user, scope, days, kb_id, default_days=14)
+    info, days, labels, all_rows, kb_ids = _scoped_rows(user, scope, days, kb_id, default_days=14)
+    # 库外问题（out_of_scope）只作为观测记录，不计入差评率 / 待处理 / 调参口径
+    rows = [r for r in all_rows if not is_out_of_scope(r)]
+    out_of_scope = len(all_rows) - len(rows)
     with get_db() as conn:
         kb_names = {int(r["id"]): r["name"] for r in conn.execute("SELECT id, name FROM knowledge_bases").fetchall()}
     total = len(rows)
@@ -140,7 +144,7 @@ def summary(user: dict, scope: str | None = "personal", days: Any = 14, kb_id: i
     return {
         "days": days, "scope": info["scope"], "scope_label": _scope_label(user, info),
         "total": total, "up": up, "down": down, "helpful_rate": helpful_rate,
-        "down_unhandled": down_unhandled,
+        "down_unhandled": down_unhandled, "out_of_scope": out_of_scope,
         "down_breakdown": breakdown,
         "by_reason": by_reason,
         "by_track": {"plain": _track_out(by_track["plain"]), "rerank": _track_out(by_track["rerank"])},
@@ -198,8 +202,11 @@ def list_feedback(user: dict, scope: str | None = "personal", rating: Any = "all
     reason_f = str(reason or "").strip()
     kw = str(keyword or "").strip().lower()
 
+    show_out_of_scope = "out_of_scope" in reason_f
     picked = []
     for r in rows:
+        if is_out_of_scope(r) and not show_out_of_scope:
+            continue
         rt = int(r["rating"])
         if r_filter is not None and rt != r_filter:
             continue
@@ -237,7 +244,7 @@ def recent_negative(user: dict, scope: str | None, days: Any, limit: int = 5) ->
     kb_names = {}
     with get_db() as conn:
         kb_names = {int(r["id"]): r["name"] for r in conn.execute("SELECT id, name FROM knowledge_bases").fetchall()}
-    neg = [r for r in rows if int(r["rating"]) == -1][: max(1, int(limit or 5))]
+    neg = [r for r in rows if int(r["rating"]) == -1 and not is_out_of_scope(r)][: max(1, int(limit or 5))]
     out = []
     for r in neg:
         kb_name, _, _ = _kb_label(int(r["kb_id"] or 0), kb_names, kb_ids)

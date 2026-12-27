@@ -49,7 +49,7 @@ def suggestions(user: dict, kb_id: int, days: Any = None) -> dict:
     with get_db() as conn:
         fb_rows = [dict(r) for r in conn.execute(
             "SELECT rating, reason, rerank, cause, doc_names, handled FROM feedback "
-            "WHERE kb_id=? AND created_at>=?",
+            "WHERE kb_id=? AND created_at>=? AND (reason IS NULL OR reason NOT LIKE '%out_of_scope%')",
             (kb_id, since),
         ).fetchall()]
         audit_rows = [dict(r) for r in conn.execute(

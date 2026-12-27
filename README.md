@@ -168,7 +168,7 @@ curl -s http://127.0.0.1:8010/api/health
 
 可用工具：`list_knowledge_bases`、`list_documents`、`retrieve`、`get_document`、`get_chunks`、`submit_feedback`。
 
-`retrieve` 响应带 `interaction_id`；模型判断检索结果撑不住回答时，可调 `submit_feedback(interaction_id, rating=-1, reason="not_found", comment="...")` 自动回传（差评必须带原因代码），系统会把它纳入「反馈与调优」页的差评工作台与调参建议。
+`retrieve` 响应带 `interaction_id`；模型判断「库里本应有相关内容却没召回」时，可调 `submit_feedback(interaction_id, rating=-1, reason="not_found", comment="...")` 自动回传（差评必须带原因代码），系统会把它纳入「反馈与调优」页的差评工作台与调参建议。若问题本就超出知识库覆盖范围，属于正常无答案，不要给差评；需要记录时回传 `reason=out_of_scope`，不计入差评率与调参建议。
 
 推荐每次检索后都回传（有用也回 `rating=1`，`answer` 带上最终回答），否则统计里只有负样本。dsh 等 MCP Agent 的完整接入步骤、system prompt 示例，以及不走 MCP 的 REST 方式（`POST /api/feedback/interactions/{interaction_id}`，人工反馈需显式 `source: "user"`）见《部署与使用文档》7.16 第 5 小节。调参建议「一键应用」后的效果验证（前后 14 天反馈 / 召回对比 + A/B 对照，可撤销）同样在 `/feedback` 页查看。
 
