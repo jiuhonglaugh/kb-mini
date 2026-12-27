@@ -52,6 +52,11 @@ def reasons_catalog(user=Depends(auth.current_user)):
 @router.get("/feedback/summary")
 def feedback_summary(days: int = 14, scope: str | None = None, kb_id: int | None = None,
                      user=Depends(auth.current_user)):
+    """反馈概览汇总：有帮助率、好评/差评、待处理差评、差评归因与按原因/知识库/轨道分布、每日趋势。
+
+    out_of_scope（纯库外记录条数）与 out_of_scope_suspect（其中「检索有命中却判库外」的疑似误判条数）
+    只做观测，不计入 total / down / helpful_rate / 调参统计。
+    """
     return feedback_service.summary(user, scope, days, kb_id)
 
 
@@ -63,6 +68,11 @@ def list_feedback(
     days: int = 30, page: int = 1, page_size: int = 20, scope: str | None = None,
     user=Depends(auth.current_user),
 ):
+    """差评工作台列表（分页）：按 rating / handled / cause / kb_id / reason / keyword 筛选。
+
+    纯 out_of_scope 的库外记录默认不返回；传 reason=out_of_scope 可看全部库外记录（疑似误判排最前），
+    传 suspected=1 只返回「本次检索有命中却判库外」的疑似误判记录。每条带 suspected / suspect_reason。
+    """
     return feedback_service.list_feedback(
         user, scope=scope, rating=rating, handled=handled, cause=cause, kb_id=kb_id,
         reason=reason, keyword=keyword, suspected=suspected, days=days, page=page, page_size=page_size,
