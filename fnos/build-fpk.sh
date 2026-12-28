@@ -13,29 +13,26 @@ if [ ! -f ./fnpack.exe ]; then
   chmod +x ./fnpack.exe
 fi
 
-find kb-mini -name ".DS_Store" -delete
-./fnpack.exe build --nosign -d ./kb-mini
+# 包名取 manifest 里的 appname，产物名由 fnpack 固定为 <appname>.fpk
+APPNAME="$(sed -n 's/^appname=\"\?\([^\"]*\)\"\?$/\1/p' kb-mini/manifest | head -1)"
+if [ -z "$APPNAME" ]; then echo "无法从 kb-mini/manifest 读取 appname" >&2; exit 1; fi
 
-# Windows 下 fnpack 不会保留可执行位，这里补写 cmd/* 与 app/common.sh 的 0755 权限
+find kb-mini -name ".DS_Store" -delete
+# 使用已导入的开发者证书签名（fnpack cert import -key ... -crt ...）；本地调试免签可临时加 --nosign
+./fnpack.exe build -d ./kb-mini
+
+# Windows 下 fnpack 不会保留可执行位，这里仅补写外层 cmd/* 的 0755 权限。
+# 注意：不要改动 app.tgz 等任何文件内容，否则 META-INF/checksums.json 与签名会失效。
+FPK="${APPNAME}.fpk"
+export FPK
 python -c "
-import tarfile, io
-with tarfile.open('kb-mini.fpk') as t:
-    app = t.extractfile('app.tgz').read()
+import os, tarfile, io
+fpk = os.environ['FPK']
+with tarfile.open(fpk) as t:
     members = [(m, t.extractfile(m).read() if m.isfile() else None) for m in t.getmembers()]
-at = tarfile.open(fileobj=io.BytesIO(app), mode='r:gz')
-items = []
-for m in at.getmembers():
-    d = at.extractfile(m).read() if m.isfile() else None
-    if m.name == 'common.sh': m.mode = 0o755
-    items.append((m, d))
-buf = io.BytesIO()
-with tarfile.open(fileobj=buf, mode='w:gz') as out:
-    for m, d in items: out.addfile(m, io.BytesIO(d) if d is not None else None)
-new_app = buf.getvalue()
-with tarfile.open('kb-mini.fpk', 'w:gz') as out:
+with tarfile.open(fpk, 'w:gz') as out:
     for m, d in members:
-        if m.name == 'app.tgz': m.size = len(new_app); d = new_app
         if m.name.startswith('cmd/') and m.isfile(): m.mode = 0o755
         out.addfile(m, io.BytesIO(d) if d is not None else None)
 "
-echo "完成：$HERE/kb-mini.fpk"
+echo "完成：$HERE/$FPK"

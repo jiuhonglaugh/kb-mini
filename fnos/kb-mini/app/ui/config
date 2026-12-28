@@ -1,6 +1,6 @@
 {
   ".url": {
-    "kb-mini.Application": {
+    "cn.kb.mini.Application": {
       "title": "KB Mini 知识库",
       "icon": "images/icon_{0}.png",
       "type": "iframe",

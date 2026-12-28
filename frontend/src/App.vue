@@ -6,6 +6,9 @@
     <!-- 全局确认弹窗（含带勾选项的确认） -->
     <ConfirmDialogs />
 
+    <!-- 会话过期重登弹窗（不跳路由，保留当前页面与编辑草稿） -->
+    <ReauthDialog />
+
     <!-- 修改密码弹窗 -->
     <ChangePasswordDialog v-model="pwdOpen" />
 
@@ -99,6 +102,7 @@ import { loadScopes, resetScopes } from './composables/useScope'
 import { pwa } from './pwa'
 import SideNav from './components/layout/SideNav.vue'
 import ConfirmDialogs from './components/dialogs/ConfirmDialogs.vue'
+import ReauthDialog from './components/dialogs/ReauthDialog.vue'
 import ChangePasswordDialog from './components/dialogs/ChangePasswordDialog.vue'
 import PwaInstallDialog from './components/dialogs/PwaInstallDialog.vue'
 

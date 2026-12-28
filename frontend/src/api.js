@@ -75,6 +75,35 @@ export function suppressAuthErrors(ms = 1200) {
   _suppressTimer = setTimeout(() => { _suppress401 = false }, ms)
 }
 
+// ===== 会话过期重新登录：已登录状态下收到 401 时弹窗输入密码，成功后原样重放被拦下的请求 =====
+// 原则：不跳路由、不刷新页面、不清 authState.user —— 当前页面组件与内存里的编辑草稿原样保留，
+// 重登只刷新 cookie / 备份 token，然后继续刚才的操作（如保存切块）。
+export const reauthState = reactive({ show: false })
+
+// 是否处于已登录会话中（由 store.js 注入）：启动时未登录的 401 不弹重登窗，仍走原登录页逻辑
+let _sessionActive = () => false
+export function registerSessionProbe(fn) { _sessionActive = fn }
+
+let _reauthPromise = null
+let _reauthResolve = null
+
+// 并发 401 合并：同一时间只弹一个窗，所有挂起的请求共享同一次重登结果
+function requestReauth() {
+  if (_reauthPromise) return _reauthPromise
+  reauthState.show = true
+  _reauthPromise = new Promise((resolve) => { _reauthResolve = resolve })
+  return _reauthPromise
+}
+
+// 弹窗内登录成功 / 选择退出登录后调用，唤醒所有挂起的请求
+export function completeReauth(ok) {
+  reauthState.show = false
+  const resolve = _reauthResolve
+  _reauthResolve = null
+  _reauthPromise = null
+  if (resolve) resolve(!!ok)
+}
+
 // 错误标题按 HTTP 状态给出类别，message 里才是具体原因（"出错了"只作最后兜底）
 const ERROR_TITLES = {
   400: '请求无法处理', 401: '请重新登录', 403: '没有权限', 404: '内容不存在',
@@ -97,7 +126,17 @@ export function toast(message, type = 'info', title = '') {
 }
 
 // 统一请求封装：凭 cookie 自动带身份；错误自动弹 toast
+// 重登成功后原样重放一次；重放仍 401 则按普通错误处理，不再弹窗
 export async function api(path, options = {}) {
+  try {
+    return await send(path, options, true)
+  } catch (e) {
+    if (e && e._replay) return await send(path, options, false)
+    throw e
+  }
+}
+
+async function send(path, options, allowReauth) {
   const opts = { credentials: 'include', ...options }
   const token = useBackupToken ? getSessionToken() : ''
   if (token) {
@@ -152,8 +191,23 @@ export async function api(path, options = {}) {
       msg = msg.replace(/[。．.]\s*$/, '') + '。下一步：如需该权限，请联系系统管理员或该知识库创建者在「团队与权限」中授权'
     }
     err.status = resp.status
+    if (resp.status === 401) {
+      clearSessionToken()
+      // 会话过期：已登录状态下收到 401（排除登录接口本身、排除主动退出期间的静默窗口）
+      // → 弹窗重登，不跳路由不刷新；重登成功则抛出重放信号，由 api() 用原始参数重放一次
+      const isLoginCall = path.startsWith('/api/auth/login')
+      if (allowReauth && !isLoginCall && !_suppress401 && _sessionActive()) {
+        const ok = await requestReauth()
+        if (ok) {
+          const replay = new Error('会话已续期，重放请求')
+          replay._replay = true
+          throw replay
+        }
+        // 用户在弹窗里选择退出登录：挂起的请求统一作废，不逐个弹 401 toast
+        throw err
+      }
+    }
     const muted = _suppress401 && resp.status === 401
-    if (resp.status === 401) clearSessionToken()
     if (!silent && !muted) toast(err.message, 'error', customTitle || errorTitle(resp.status))
     throw err
   }
