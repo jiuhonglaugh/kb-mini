@@ -15,5 +15,5 @@ services:
     command:
       - sh
       - -c
-      - "mkdir -p /app/data/config /app/data/uploads /app/data/backups && if [ -r /proc/sys/net/ipv6/conf/all/disable_ipv6 ] && [ '1' = $$(cat /proc/sys/net/ipv6/conf/all/disable_ipv6) ]; then BIND_HOST=0.0.0.0; else BIND_HOST=::; fi; exec uvicorn app.main:app --host $$BIND_HOST --port 8010 --no-server-header"
+      - "mkdir -p /app/data/config /app/data/uploads /app/data/backups && exec python run.py"
     restart: unless-stopped

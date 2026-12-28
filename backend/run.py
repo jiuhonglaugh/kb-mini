@@ -6,7 +6,7 @@ from app.config import settings
 if __name__ == "__main__":
     uvicorn.run(
         "app.main:app",
-        host="0.0.0.0",
+        host=None,
         port=settings.server_port,
         log_level="info",
         server_header=False,
