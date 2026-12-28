@@ -64,5 +64,6 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8010/api/health', timeout=3)" || exit 1
 
 # 启动时确保数据子目录存在（宿主机 storage 为空时也能直接跑），再 exec 启动服务。
-# 端口与 host=None 双栈监听统一由 backend/run.py 从 SERVER_PORT 读取（默认 8010）。
-CMD ["sh", "-c", "mkdir -p /app/data/config /app/data/uploads /app/data/backups && exec python run.py"]
+# 端口固定 8010，与 EXPOSE、compose 的 ports 映射一致。
+# 如需改端口，需同时改这里、EXPOSE 和 compose 的 ports。
+CMD ["sh", "-c", "mkdir -p /app/data/config /app/data/uploads /app/data/backups && exec uvicorn app.main:app --host 0.0.0.0 --port 8010 --no-server-header"]
