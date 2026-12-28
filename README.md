@@ -77,7 +77,7 @@ python tools/gen_docs.py --check   # 只校验（不一致退出码 1；backend/
 
 ## 获取与安装（Git 仓库 · 飞牛 fpk · Docker 镜像）
 
-- **GitHub 仓库**：<https://github.com/jiuhonglaugh/kb-mini>（私有仓库，需授权）｜**Releases**：<https://github.com/jiuhonglaugh/kb-mini/releases>（最新 `v1.0.5`，资产 `cn.kb.mini.fpk`）｜仓库内安装包：`fnos/cn.kb.mini.fpk`
+- **GitHub 仓库**：<https://github.com/jiuhonglaugh/kb-mini>（私有仓库，需授权）｜**Releases**：<https://github.com/jiuhonglaugh/kb-mini/releases>（最新 `v1.0.6`，资产 `cn.kb.mini.fpk`）｜仓库内安装包：`fnos/cn.kb.mini.fpk`
 - **飞牛 fnOS 安装包**：应用中心 →「手动安装」→ 选 `cn.kb.mini.fpk`，向导里填端口（默认 8010）与模型接口即可
 - **Docker 镜像**：`zhujiuhong/kb-mini:latest`（<https://hub.docker.com/r/zhujiuhong/kb-mini>），推送代码后由 GitHub Actions 自动构建
 - 详细步骤（包信息、安装 / 改配置 / 升级 / 卸载、常见问题、重新打包 fpk）见 [获取与安装指南.md](./获取与安装指南.md)

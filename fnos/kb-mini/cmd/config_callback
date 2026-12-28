@@ -120,7 +120,7 @@ services:
     command:
       - sh
       - -c
-      - "mkdir -p /app/data/config /app/data/uploads /app/data/backups && exec uvicorn app.main:app --host 0.0.0.0 --port ${port} --no-server-header"
+      - "mkdir -p /app/data/config /app/data/uploads /app/data/backups && if [ -r /proc/sys/net/ipv6/conf/all/disable_ipv6 ] && [ '1' = \$(cat /proc/sys/net/ipv6/conf/all/disable_ipv6) ]; then BIND_HOST=0.0.0.0; else BIND_HOST=::; fi; exec uvicorn app.main:app --host \$BIND_HOST --port ${port} --no-server-header"
     healthcheck:
       test: ["CMD-SHELL", "python -c \\"import urllib.request; urllib.request.urlopen('http://127.0.0.1:${port}/api/health', timeout=3)\\" || exit 1"]
       interval: 30s
