@@ -99,7 +99,10 @@ write_env_and_compose() {
   chmod 600 "$ENV_FILE" 2>/dev/null || true
 
   # 同时写入飞牛 docker-project 使用的 compose 文件与 etc 下的备份
-  # host 网络：容器直接监听宿主机 $port，审计日志拿到真实客户端 IP
+  # 网络模式保留 host：审计日志 / 登录风控需要真实客户端 IP（bridge 端口映射下经 NAS 本机或
+  #   反向代理的请求只能看到网桥网关地址）。安装向导会向用户说明用途与风险，明确同意后才继续安装。
+  # 监听地址显式覆盖为 0.0.0.0（仅 IPv4）：镜像内 run.py 默认 host=None 双栈，在 host 网络下会
+  #   同时监听 [::] 并把端口暴露到公网 IPv6；这里用 uvicorn 命令行覆盖启动，只绑 IPv4，不监听 IPv6。
   local content
   content=$(cat <<EOF
 services:
@@ -120,7 +123,7 @@ services:
     command:
       - sh
       - -c
-      - "mkdir -p /app/data/config /app/data/uploads /app/data/backups && exec python run.py"
+      - "mkdir -p /app/data/config /app/data/uploads /app/data/backups && exec python -m uvicorn app.main:app --host 0.0.0.0 --port ${port} --no-server-header"
     healthcheck:
       test: ["CMD-SHELL", "python -c \\"import urllib.request; urllib.request.urlopen('http://127.0.0.1:${port}/api/health', timeout=3)\\" || exit 1"]
       interval: 30s
@@ -176,6 +179,9 @@ start_app() {
   compose up -d --force-recreate --remove-orphans || fail "容器启动失败，请查看 Docker 日志：docker logs ${APP_CONTAINER}"
   container_running || fail "容器未处于运行状态，请查看 Docker 日志：docker logs ${APP_CONTAINER}"
 }
+
+# 兜底：未在安装向导中明确同意 host 网络风险说明时拒绝安装
+[ "${wizard_host_consent:-}" = "agree" ] || fail "未同意 host 网络用途与风险说明，已取消安装"
 
 require_env
 ensure_dirs
