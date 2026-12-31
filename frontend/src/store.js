@@ -18,7 +18,8 @@ export async function loadUser() {
   _loading = (async () => {
     try {
       try {
-        authState.user = await get('/api/auth/me', { silent: true })
+        // keepToken：本次只是探活，cookie 缺失时先别清掉 localStorage 里的备份 token，留给下面的 Bearer 重试
+        authState.user = await get('/api/auth/me', { silent: true, keepToken: true })
       } catch {
         // cookie 丢失（例如浏览器/嵌入式视口隔离）时，尝试用同源 localStorage 备份恢复会话
         if (!enableSessionBackup()) throw new Error('no session')

@@ -92,6 +92,7 @@
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { pct } from '../../utils/format'
 import { useEchartGroup } from '../../composables/useEcharts'
+import { ttTitle, ttRow } from '../../utils/chartTooltip'
 
 const props = defineProps({
   data: { type: Object, required: true },
@@ -165,13 +166,10 @@ function renderRecallChart() {
       padding: [8, 12], textStyle: { color: '#1e2433', fontSize: 12 },
       formatter: function (ps) {
         if (!ps || !ps.length) return ''
-        let html = `<div style="font-weight:600;margin-bottom:5px;color:#1e2433">${ps[0].axisValue || ''}</div>`
+        let html = ttTitle(ps[0].axisValue || '')
         ps.forEach(function (p) {
           const v = p.value == null ? '—' : Number(p.value).toFixed(3)
-          html += `<div style="display:flex;align-items:center;gap:8px;margin:3px 0;color:#5b6478">` +
-            `<span style="width:8px;height:8px;border-radius:50%;background:${p.color};flex-shrink:0"></span>` +
-            `<span style="flex:1">${p.seriesName}</span>` +
-            `<b style="color:#1e2433;margin-left:14px">${v}</b></div>`
+          html += ttRow(p.color, p.seriesName, v)
         })
         return html
       },

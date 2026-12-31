@@ -190,3 +190,13 @@ code { font-family: ui-monospace, "SF Mono", "Cascadia Code", Consolas, monospac
   * { -webkit-tap-highlight-color: transparent; }
   button, a, label, select { touch-action: manipulation; }
 }
+
+/* ===== ECharts HTML tooltip（CSP style-src 'self' 禁止内联 style 属性，tooltip 内容统一用这些 class；圆点颜色用 SVG fill） ===== */
+.kb-tt-title { font-weight: 600; margin-bottom: 6px; color: #1e2433; }
+.kb-tt-row { display: flex; align-items: center; gap: 8px; margin: 3px 0; color: #5b6478; }
+.kb-tt-dot { flex-shrink: 0; }
+.kb-tt-name { flex: 1; }
+.kb-tt-val { color: #1e2433; margin-left: 14px; font-size: 14px; }
+.kb-tt-sub { margin-top: 4px; color: #5b6478; }
+.kb-tt-big { font-size: 14px; color: #1e2433; }
+.kb-tt-empty { color: #5b6478; }

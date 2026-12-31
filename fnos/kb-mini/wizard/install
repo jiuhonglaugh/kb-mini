@@ -7,6 +7,20 @@
         "helpText": "KB Mini 是轻量自托管知识库，支持文档入库、语义检索、可选 AI 问答与 MCP 接入。<br>向量化与问答模型走外部 OpenAI 兼容接口，应用本身不内置模型；安装后可随时在「应用设置 → 配置」中修改端口与接口。"
       },
       {
+        "type": "tips",
+        "helpText": "网络模式说明（安装前请阅读）：<br>1. 为什么使用 host 网络：KB Mini 需要在操作审计、登录风控与 MCP 访问控制中记录真实客户端 IP。使用 bridge 端口映射时，经 NAS 本机或反向代理转发到容器的请求只能看到网桥网关地址（如 172.18.0.1），无法得到真实来源；host 网络让容器直接使用 NAS 网络栈，服务看到的即为真实客户端地址。<br>2. 风险：host 网络下容器与 NAS 共享网络命名空间，隔离性弱于 bridge；服务端口直接监听在 NAS 上，若路由器或防火墙把该端口映射到公网，任何能访问该端口的人都可打开登录页。<br>3. 风险控制：服务固定只监听 IPv4（0.0.0.0），不监听 IPv6，不会随 NAS 的公网 IPv6 地址暴露到公网；应用自带账号鉴权、登录失败限制与操作审计；来源 IP 只取 TCP 直连对端地址，不信任客户端自带的 X-Forwarded-For / X-Real-IP 请求头（安装包在 compose 与 kb.env 中显式写死 TRUST_PROXY_HEADERS=false、TRUSTED_PROXIES 为空，并关闭 Web 服务自带的代理头中间件），审计日志与登录失败限流无法被请求头伪造；如需外网访问请使用 VPN 或带 HTTPS 的反向代理，并确保 NAS 防火墙只放行可信网段。"
+      },
+      {
+        "type": "radio",
+        "field": "wizard_host_consent",
+        "label": "host 网络使用确认",
+        "initValue": "disagree",
+        "options": [
+          { "label": "同意：我已阅读并理解上述用途与风险，继续安装", "value": "agree" },
+          { "label": "不同意：取消安装", "value": "disagree" }
+        ]
+      },
+      {
         "type": "text",
         "field": "wizard_port",
         "label": "Web 访问端口",

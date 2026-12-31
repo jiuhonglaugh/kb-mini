@@ -1,3 +1,9 @@
+# KB Mini 飞牛安装包内的 compose 模板；安装 / 改配置 / 启动时由 app/common.sh 按用户端口重新生成并覆盖。
+# 网络模式保留 host：审计、登录风控与 MCP 访问控制需要真实客户端 IP；用户需在安装向导阅读说明并同意。
+# 启动命令显式 --host 0.0.0.0：只监听 IPv4，不监听 IPv6，避免宿主机公网 IPv6 直接暴露本端口。
+# 启动命令追加 --no-proxy-headers：关闭 uvicorn 自带的代理头中间件，来源 IP 只取 TCP 直连地址。
+# 来源 IP 防伪造：TRUST_PROXY_HEADERS=false 且不配置可信反代（TRUSTED_PROXIES 为空），
+# 审计日志与登录失败限流只使用 TCP 直连对端地址，客户端自带的 X-Forwarded-For / X-Real-IP 不生效。
 services:
   kb-mini:
     image: zhujiuhong/kb-mini:latest
@@ -10,10 +16,12 @@ services:
       ALLOW_IFRAME_EMBED: "1"
       BACKUP_CONFIG: /app/data/config/config.json
       SERVER_PORT: "8010"
+      TRUST_PROXY_HEADERS: "false"
+      TRUSTED_PROXIES: ""
     volumes:
       - "${TRIM_PKGVAR}/data:/app/data"
     command:
       - sh
       - -c
-      - "mkdir -p /app/data/config /app/data/uploads /app/data/backups && exec python run.py"
+      - "mkdir -p /app/data/config /app/data/uploads /app/data/backups && exec python -m uvicorn app.main:app --host 0.0.0.0 --port 8010 --no-server-header --no-proxy-headers"
     restart: unless-stopped

@@ -416,6 +416,7 @@ import { int as fmt, time as fmtTime, fromNow } from '../../utils/format'
 import { authState } from '../../store'
 import { scopeState } from '../../composables/useScope'
 import { echarts, useEchartGroup } from '../../composables/useEcharts'
+import { ttDot, ttSub, ttTitle, ttRow } from '../../utils/chartTooltip'
 
 defineProps({
   // 概览数据（系统状态卡片展示默认向量化 / 问答接口与索引状态）
@@ -584,13 +585,10 @@ function opsLineOption(labels, series, opts = {}) {
       trigger: 'axis', ...chartTip(), axisPointer: { type: 'line', lineStyle: { color: '#c7cbd8', type: 'dashed' } },
       formatter(ps) {
         if (!ps || !ps.length) return ''
-        let html = `<div style="font-weight:600;margin-bottom:5px;color:#1e2433">${ps[0].axisValue || ''}</div>`
+        let html = ttTitle(ps[0].axisValue || '')
         ps.forEach(p => {
           const raw = p.value == null ? 0 : p.value
-          html += `<div style="display:flex;align-items:center;gap:8px;margin:3px 0;color:#5b6478">` +
-            `<span style="width:8px;height:8px;border-radius:50%;background:${p.color};flex-shrink:0"></span>` +
-            `<span style="flex:1">${p.seriesName}</span>` +
-            `<b style="color:#1e2433;margin-left:14px">${opts.fmt ? opts.fmt(raw) : raw}</b></div>`
+          html += ttRow(p.color, p.seriesName, opts.fmt ? opts.fmt(raw) : raw)
         })
         return html
       },
@@ -632,8 +630,9 @@ function opsDonut(items, opts = {}) {
   return {
     tooltip: {
       trigger: 'item', ...chartTip(),
-      formatter: p => `<div style="display:flex;align-items:center;gap:6px"><span style="width:8px;height:8px;border-radius:50%;background:${p.color}"></span>${p.name}</div>` +
-        `<div style="margin-top:4px"><b style="font-size:14px">${fmtV(p.value)}</b> · ${p.percent}%</div>`,
+      formatter: p => `<div class="kb-tt-row">${ttDot(p.color)}<span class="kb-tt-name">${p.name}</span></div>` +
+        ttSub(`<b class="kb-tt-big">${fmtV(p.value)}</b> · ${p.percent}%`),
+
     },
     legend: { orient: 'vertical', right: 2, top: 'middle', itemWidth: 9, itemHeight: 9, itemGap: 8, textStyle: { color: CH.text, fontSize: 11 }, formatter: n => (String(n).length > 9 ? String(n).slice(0, 9) + '…' : n) },
     series: [{
