@@ -77,8 +77,8 @@ python tools/gen_docs.py --check   # 只校验（不一致退出码 1；backend/
 
 ## 获取与安装（Git 仓库 · 飞牛 fpk · Docker 镜像）
 
-- **GitHub 仓库**：<https://github.com/jiuhonglaugh/kb-mini>（私有仓库，需授权）｜**Releases**：<https://github.com/jiuhonglaugh/kb-mini/releases>（最新 `v1.0.0`，资产 `cn.kb.mini.fpk`）｜仓库内安装包：`fnos/cn.kb.mini.fpk`
-- **飞牛 fnOS 安装包**：应用中心 →「手动安装」→ 选 `cn.kb.mini.fpk`，向导里填端口（默认 8010）与模型接口即可
+- **GitHub 仓库**：<https://github.com/jiuhonglaugh/kb-mini>（私有仓库，需授权）｜**Releases**：<https://github.com/jiuhonglaugh/kb-mini/releases>（最新 `v1.0.2`，资产 `cn.kb.mini_1.0.2.fpk`）｜仓库内安装包：`fnos/cn.kb.mini_1.0.2.fpk`
+- **飞牛 fnOS 安装包**：应用中心 →「手动安装」→ 选 `cn.kb.mini_1.0.2.fpk`，向导里填端口（默认 8010）与模型接口即可
 - **Docker 镜像**：`zhujiuhong/kb-mini:latest`（<https://hub.docker.com/r/zhujiuhong/kb-mini>），推送代码后由 GitHub Actions 自动构建
 - 详细步骤（包信息、安装 / 改配置 / 升级 / 卸载、常见问题、重新打包 fpk）见 [获取与安装指南.md](./获取与安装指南.md)
 
@@ -98,7 +98,7 @@ cp .env.example .env
 # 启动（内网端口 8010；8000 已被本机向量化服务占用）
 # 用 run.py 会从配置读端口，避免用错
 python run.py
-# 或：uvicorn app.main:app --host 0.0.0.0 --port 8010
+# 或：uvicorn app.main:app --host 0.0.0.0 --port 8010 --no-proxy-headers
 ```
 
 启动日志会打印 embedding 探测结果，例如：
