@@ -62,6 +62,7 @@ import { ref, computed, watch, onMounted, onActivated, nextTick } from 'vue'
 import { useFb } from './context'
 import { pct } from '../../utils/format'
 import { useEchartGroup, useAutoResize } from '../../composables/useEcharts'
+import { ttTitle, ttRow, ttEmpty } from '../../utils/chartTooltip'
 
 const { summary, openOutReview } = useFb()
 const trendEl = ref(null)
@@ -86,17 +87,14 @@ function buildTrendOption(s) {
       textStyle: { color: '#1e2433', fontSize: 12 },
       formatter: function (ps) {
         if (!ps || !ps.length) return ''
-        let html = `<div style="font-weight:600;margin-bottom:5px;color:#1e2433">${ps[0].axisValue || ''}</div>`
+        let html = ttTitle(ps[0].axisValue || '')
         let any = false
         ps.forEach(function (p) {
           if (!p.value) return
           any = true
-          html += `<div style="display:flex;align-items:center;gap:8px;margin:3px 0;color:#5b6478">` +
-            `<span style="width:8px;height:8px;border-radius:50%;background:${p.color};flex-shrink:0"></span>` +
-            `<span style="flex:1">${p.seriesName}</span>` +
-            `<b style="color:#1e2433;margin-left:14px">${p.value}</b></div>`
+          html += ttRow(p.color, p.seriesName, p.value)
         })
-        return any ? html : `<div style="color:#5b6478">无反馈</div>`
+        return any ? html : ttEmpty('无反馈')
       },
     },
     legend: { data: ['好评', '差评'], top: 0, right: 0, itemWidth: 10, itemHeight: 10, textStyle: { color: '#5b6478', fontSize: 11 } },

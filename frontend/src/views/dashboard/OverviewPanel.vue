@@ -85,6 +85,7 @@
 import { ref, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { int as fmt } from '../../utils/format'
 import { echarts, useEchartGroup } from '../../composables/useEcharts'
+import { ttTitle, ttRow, ttEmpty } from '../../utils/chartTooltip'
 
 const props = defineProps({
   data: { type: Object, required: true },
@@ -118,13 +119,10 @@ function renderCharts() {
       axisPointer: { type: 'line', lineStyle: { color: '#c7cbd8', type: 'dashed' } },
       formatter: function (params) {
         if (!params || !params.length) return ''
-        let html = `<div style="font-weight:600;margin-bottom:7px;color:#1e2433">${params[0].axisValue || ''}</div>`
+        let html = ttTitle(params[0].axisValue || '')
         params.forEach(function (p) {
           const v = (p.value == null ? 0 : p.value)
-          html += `<div style="display:flex;align-items:center;gap:8px;margin:4px 0;color:#5b6478">` +
-            `<span style="width:9px;height:9px;border-radius:50%;background:${p.color};flex-shrink:0"></span>` +
-            `<span style="flex:1">${p.seriesName}</span>` +
-            `<b style="color:#1e2433;margin-left:16px;font-size:14px">${v}</b></div>`
+          html += ttRow(p.color, p.seriesName, v)
         })
         return html
       },
@@ -207,16 +205,13 @@ function renderCharts() {
       axisPointer: { type: 'shadow' },
       formatter: function (params) {
         if (!params || !params.length) return ''
-        let html = `<div style="font-weight:600;margin-bottom:7px;color:#1e2433">${params[0].axisValue || ''}</div>`
+        let html = ttTitle(params[0].axisValue || '')
         params.forEach(function (p) {
           const v = (p.value == null ? 0 : p.value)
           if (!v) return
-          html += `<div style="display:flex;align-items:center;gap:8px;margin:4px 0;color:#5b6478">` +
-            `<span style="width:9px;height:9px;border-radius:50%;background:${p.color};flex-shrink:0"></span>` +
-            `<span style="flex:1">${p.seriesName}</span>` +
-            `<b style="color:#1e2433;margin-left:16px;font-size:14px">${v}</b></div>`
+          html += ttRow(p.color, p.seriesName, v)
         })
-        return html || `<div style="color:#5b6478">无数据</div>`
+        return html || ttEmpty('无数据')
       },
     },
     legend: { data: ['MCP', 'REST'], top: 0, right: 0, itemWidth: 10, itemHeight: 10, textStyle: { color: palette.text, fontSize: 11 } },
