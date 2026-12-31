@@ -107,8 +107,10 @@ SPEC: dict[str, dict] = {
                            "JWT 登录令牌有效小时数，已签发的令牌不受影响（到期前仍可用）",
                            "JWT_EXPIRE_HOURS", min=1, max=720, unit="小时", security=True),
     "trust_proxy_headers": _s("安全", "bool", "信任反代透传的真实 IP",
-                              "打开：审计 IP 取 X-Forwarded-For / X-Real-IP；直接暴露公网时建议关闭",
-                              "AUDIT_TRUST_PROXY_HEADERS", security=True),
+                              "默认关：审计与登录限流一律用 TCP 直连地址，客户端自带的 X-Forwarded-For / "
+                              "X-Real-IP 不生效。仅当服务部署在反向代理之后才打开，并须同时在 .env 配置 "
+                              "TRUSTED_PROXIES（反代 IP/CIDR 白名单），直连对端在白名单内才会采纳代理头",
+                              "TRUST_PROXY_HEADERS", security=True),
     "mcp_allowed_hosts": _s("安全", "host_list", "MCP 额外允许的主机",
                             "局域网其它机器访问 /mcp 时需放行的 Host（逗号分隔，如 192.168.1.50:8010，"
                             "也支持 CIDR 网段如 192.168.1.0/24）；不写端口自动补 :*；"

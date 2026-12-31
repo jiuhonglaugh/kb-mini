@@ -27,6 +27,13 @@ CSP = (
 def _is_https(scope: dict) -> bool:
     if scope.get("scheme") == "https":
         return True
+    # 仅当直连对端是已配置的可信反向代理时才采纳 X-Forwarded-Proto，避免直连客户端伪造协议头
+    from ..auth.network import is_trusted_proxy_peer
+
+    client = scope.get("client") or ("", 0)
+    direct_host = client[0] if isinstance(client, (tuple, list)) and client else ""
+    if not is_trusted_proxy_peer(direct_host):
+        return False
     for k, v in scope.get("headers") or []:
         if k.lower() == b"x-forwarded-proto":
             return v.decode("latin-1").split(",")[0].strip().lower() == "https"

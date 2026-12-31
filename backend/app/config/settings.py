@@ -107,11 +107,15 @@ class Settings(BaseSettings):
 
     # ---- 审计来源 IP ----
     # 是否信任反向代理透传的真实 IP 头（X-Forwarded-For / X-Real-IP）。
-    # 本应用部署在 Nginx/Caddy 等反代之后时 HTTPS 与真实客户端 IP 由反代提供，
-    # 默认 True 取 X-Forwarded-For 首段、其次 X-Real-IP，最后回退到直连 client.host。
-    # 若服务直接暴露、担心客户端伪造头，可设 AUDIT_TRUST_PROXY_HEADERS=false，
-    # 此时一律记录 TCP 直连 IP。
-    trust_proxy_headers: bool = True
+    # 默认 False：直接监听 0.0.0.0 时一律记录 TCP 直连对端 IP，客户端自带的代理头
+    # 不会影响审计日志与登录失败限流，避免来源 IP 被伪造。
+    # 仅当本服务确实部署在 Nginx/Caddy 等反代之后时：设 TRUST_PROXY_HEADERS=true，
+    # 同时在 TRUSTED_PROXIES 填上反代地址（IP 或 CIDR，逗号分隔），只有直连对端命中
+    # 白名单才采纳代理头，且 XFF 从右向左取第一个非可信地址；两项缺一不可。
+    trust_proxy_headers: bool = False
+    # 可信反向代理地址白名单：IP 或 CIDR，逗号分隔，如 "127.0.0.1,172.18.0.0/16"。
+    # 留空 = 不信任任何来源的代理头（即使 TRUST_PROXY_HEADERS=true）。
+    trusted_proxies: str = ""
 
     # ---- 服务监听端口 ----
     # 8000 已被本机向量化服务占用，后端改用 8010

@@ -13,18 +13,25 @@ TOKEN_PREFIX = "kbk_"
 def cookie_secure(request) -> bool:
     """按配置决定会话 Cookie 是否带 Secure 属性。
 
-    auto（默认）：请求本身是 HTTPS，或反代透传 X-Forwarded-Proto: https 时为 True；
+    auto（默认）：请求本身是 HTTPS；若直连对端是已配置的可信反向代理（TRUSTED_PROXIES）
+    且透传 X-Forwarded-Proto: https 也算 HTTPS。直连客户端伪造的协议头不予采纳。
     本机 http://127.0.0.1:8010 直连开发时为 False，避免登录后 Cookie 被浏览器丢弃。
     """
     from ..config import settings
+    from .network import is_trusted_proxy_peer
 
     mode = str(settings.cookie_secure or "auto").strip().lower()
     if mode == "true":
         return True
     if mode == "false":
         return False
+    if request.url.scheme == "https":
+        return True
+    direct = request.client.host if request.client else ""
+    if not is_trusted_proxy_peer(direct):
+        return False
     proto = str(request.headers.get("x-forwarded-proto") or "").split(",")[0].strip().lower()
-    return request.url.scheme == "https" or proto == "https"
+    return proto == "https"
 
 # 用户行以 dict 形式在层间传递（由 sqlite3.Row 转换而来）
 UserRow = dict[str, Any]
