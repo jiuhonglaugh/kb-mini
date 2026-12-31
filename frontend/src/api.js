@@ -146,6 +146,9 @@ async function send(path, options, allowReauth) {
   delete opts.silent
   const customTitle = opts.errorTitle || ''
   delete opts.errorTitle
+  // 探测会话是否有效时保留本地备份 token（否则 401 会先把备份清掉，后续的 Bearer 重试永远无 token 可用）
+  const keepToken = opts.keepToken === true
+  delete opts.keepToken
   // 把 params 序列化成查询串（get(path, { params }) 形式）
   if (opts.params && typeof opts.params === 'object') {
     const usp = new URLSearchParams()
@@ -192,7 +195,7 @@ async function send(path, options, allowReauth) {
     }
     err.status = resp.status
     if (resp.status === 401) {
-      clearSessionToken()
+      if (!keepToken) clearSessionToken()
       // 会话过期：已登录状态下收到 401（排除登录接口本身、排除主动退出期间的静默窗口）
       // → 弹窗重登，不跳路由不刷新；重登成功则抛出重放信号，由 api() 用原始参数重放一次
       const isLoginCall = path.startsWith('/api/auth/login')
