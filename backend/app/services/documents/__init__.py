@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 from .query import (
+    doc_image,
     get_chunks,
     get_chunks_paged,
     get_document,
@@ -26,7 +27,7 @@ from .ops import delete_document, edit_chunk, eval_case_doc_refs
 
 __all__ = [
     "list_document_ids", "list_documents", "list_documents_paged", "get_document",
-    "get_chunks", "get_chunks_paged",
+    "get_chunks", "get_chunks_paged", "doc_image",
     "add_document", "replace_document_content", "find_document_by_name", "find_name_conflicts",
     "_resolve_and_run_parse", "_index_document", "affected_documents",
     "reindex_document", "_reindex_worker", "reindex_document_async",

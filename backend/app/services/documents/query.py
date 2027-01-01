@@ -1,9 +1,12 @@
 """文档服务 / 查询：列表、分页、详情与切块读取（均带 user_id 归属与权限校验）。"""
 from __future__ import annotations
 
+from pathlib import Path
+
 from fastapi import HTTPException
 
 from ... import auth, permissions, token_scope
+from ...config import UPLOAD_DIR
 from ...database import get_db
 
 
@@ -87,6 +90,26 @@ def get_document(user_id: int, doc_id: int) -> dict:
         )
         raise HTTPException(status_code=404, detail="文档不存在")
     return dict(row)
+
+
+def doc_image(user_id: int, doc_id: int, name: str) -> dict | None:
+    """取 docx 内嵌图片原始字节（同 /api/documents/{id}/assets/{name}，先校验文档 read 权限）。
+
+    返回 {"name","blob","content_type",...}；名字不在该文档图片清单里、源文件越界/不存在、
+    非 docx/doc 一律返回 None（与网页图片接口的 404 语义一致）。
+    """
+    doc = get_document(user_id, doc_id)
+    raw = doc.get("file_path") or ""
+    try:
+        fp = Path(raw).resolve()
+        fp.relative_to(UPLOAD_DIR.resolve())  # 防路径穿越：图片只从上传目录里的源文档取
+    except (OSError, ValueError):
+        return None
+    if not fp.is_file() or fp.suffix.lower() not in (".docx", ".doc"):
+        return None
+    from ...chunking.docx_media import find_image  # 延迟导入：只有 MCP 附图才需要 python-docx 解析
+
+    return find_image(fp, name)
 
 
 def get_chunks(user_id: int, doc_id: int) -> list[dict]:
