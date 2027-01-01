@@ -10,7 +10,7 @@ from . import common as C
 from .query import get_profile
 
 def _ocr_options(raw) -> str:
-    """OCR 扩展参数归一：仅保留 CPU 线程数 threads（1~32，默认 3），存 JSON 字符串。"""
+    """OCR 扩展参数归一：CPU 线程数 threads（1~32，默认 3）+ 推理设备 device（cpu / gpu）。"""
     if isinstance(raw, str):
         try:
             raw = json.loads(raw or "{}")
@@ -23,7 +23,10 @@ def _ocr_options(raw) -> str:
     except (TypeError, ValueError):
         threads = 3
     threads = max(1, min(threads, 32))
-    return json.dumps({"threads": threads}, ensure_ascii=False)
+    device = str(raw.get("device") or "cpu").strip().lower()
+    if device not in ("cpu", "gpu"):
+        device = "cpu"
+    return json.dumps({"threads": threads, "device": device}, ensure_ascii=False)
 
 
 def _ocr_validate(engine: str, model_id: str, base_url: str, model: str) -> str:
