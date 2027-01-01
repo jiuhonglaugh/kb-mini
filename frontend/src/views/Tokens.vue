@@ -83,37 +83,39 @@
           </div>
 
           <template v-else>
-            <div class="rw-box">
-              <div class="rw-head">
-                <b>🧠 问题改写</b>
-                <span class="hint">该 Token 调 retrieve / ask 时，服务端先用问答模型把问题改写成 1~3 条检索查询补充召回（原始问题始终参与）。</span>
+            <div class="opt-row">
+              <div class="rw-box opt-card">
+                <div class="rw-head">
+                  <b>🧠 问题改写</b>
+                  <span class="hint opt-hint" :title="rwHint">{{ rwHint }}</span>
+                </div>
+                <select
+                  class="rw-select"
+                  :value="active.query_rewrite || 'off'"
+                  :disabled="rwSaving"
+                  @change="changeRewrite($event.target.value)"
+                >
+                  <option value="off">关闭（默认，不改写）</option>
+                  <option value="fallback">低分兜底：无命中或最高分偏低时才改写重检</option>
+                  <option value="always">总是改写：每次检索都生成 1~3 条改写查询</option>
+                </select>
               </div>
-              <select
-                class="rw-select"
-                :value="active.query_rewrite || 'off'"
-                :disabled="rwSaving"
-                @change="changeRewrite($event.target.value)"
-              >
-                <option value="off">关闭（默认，不改写）</option>
-                <option value="fallback">低分兜底：无命中或最高分偏低时才改写重检</option>
-                <option value="always">总是改写：每次检索都生成 1~3 条改写查询</option>
-              </select>
-            </div>
-            <div class="img-box">
-              <div class="rw-head">
-                <b>🖼 MCP 返回原图</b>
-                <span class="hint">开启后该 Token 调 retrieve 命中图片块（docx 内嵌截图等）时，原图会作为 image content 一并返回（最多 4 张、长边缩到 1600 并转 JPEG）；不支持看图的客户端建议关闭，避免白占上下文。</span>
+              <div class="img-box opt-card">
+                <div class="rw-head">
+                  <b>🖼 MCP 返回原图</b>
+                  <span class="hint opt-hint" :title="imgHint">{{ imgHint }}</span>
+                </div>
+                <label class="switch img-toggle">
+                  <input
+                    type="checkbox"
+                    :checked="active.mcp_images !== false"
+                    :disabled="imgSaving"
+                    @change="changeMcpImages($event.target.checked)"
+                  />
+                  <span class="track"></span>
+                  <span class="sw-label">{{ active.mcp_images === false ? '已关闭：只返回 OCR 文字，不附原图' : '已开启：命中图片块时附带原图' }}</span>
+                </label>
               </div>
-              <label class="switch img-toggle">
-                <input
-                  type="checkbox"
-                  :checked="active.mcp_images !== false"
-                  :disabled="imgSaving"
-                  @change="changeMcpImages($event.target.checked)"
-                />
-                <span class="track"></span>
-                <span class="sw-label">{{ active.mcp_images === false ? '已关闭：只返回 OCR 文字，不附原图' : '已开启：命中图片块时附带原图' }}</span>
-              </label>
             </div>
             <p class="hint">按「团队 → 知识库 → 文档」勾选，最终范围自动与您的有效权限取交集；未勾选任何文档 = 无权访问。</p>
             <div v-if="staleDocs.length" class="stale-banner">
@@ -247,6 +249,8 @@ const createModal = ref(false)
 const mcpModal = ref(false)
 const createdToken = ref(null)   // 新建成功后暂存的 token（含明文），供复制/前往授权使用
 const creating = ref(false)
+const rwHint = '该 Token 调 retrieve / ask 时，服务端先用问答模型把问题改写成 1~3 条检索查询补充召回（原始问题始终参与）。'
+const imgHint = '开启后该 Token 调 retrieve 命中图片块（docx 内嵌截图等）时，原图会作为 image content 一并返回（最多 4 张、长边缩到 1600 并转 JPEG）；不支持看图的客户端建议关闭，避免白占上下文。'
 const active = ref(null)
 const rwSaving = ref(false)
 const imgSaving = ref(false)
@@ -563,6 +567,9 @@ code { background: var(--line-soft); padding: 2px 6px; border-radius: 5px; font-
 .no-img-tag { display: inline-block; margin-left: 6px; background: #f1f5f9; color: #64748b; padding: 2px 6px; border-radius: 6px; font-size: 11px; vertical-align: middle; }
 .img-box { display: flex; flex-direction: column; gap: 7px; background: #f2f9ff; border: 1px solid #cfe6fb; border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; flex-shrink: 0; }
 .img-toggle .sw-label { font-size: 12px; }
+.opt-row { display: flex; gap: 10px; margin-bottom: 10px; align-items: stretch; }
+.opt-row .opt-card { flex: 1 1 0; min-width: 0; margin-bottom: 0; }
+.opt-hint { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-clamp: 2; word-break: break-word; cursor: help; }
 .stale-banner { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-shrink: 0; font-size: 12px; color: #92400e; background: #fffbeb; border: 1px solid #fde68a; border-radius: 8px; padding: 8px 10px; margin-bottom: 10px; line-height: 1.5; }
 .inline-btn { border: 0; background: transparent; color: var(--primary, #4f46e5); font-weight: 600; cursor: pointer; white-space: nowrap; padding: 0; }
 .ops button { margin-left: 6px; }
