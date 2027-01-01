@@ -1,16 +1,19 @@
 """接口注册表：类型常量、作用域过滤与输出脱敏。"""
 from __future__ import annotations
 
+import json
 import sqlite3
 
 KIND_EMBEDDING = "embedding"
 KIND_QA = "qa"
 KIND_RERANK = "rerank"
+KIND_OCR = "ocr"
 
 SCOPE_USER = "user"
 SCOPE_TEAM = "team"
 
-_TABLE = {KIND_EMBEDDING: "embedding_profiles", KIND_QA: "qa_profiles", KIND_RERANK: "rerank_profiles"}
+_TABLE = {KIND_EMBEDDING: "embedding_profiles", KIND_QA: "qa_profiles", KIND_RERANK: "rerank_profiles",
+          KIND_OCR: "ocr_profiles"}
 
 
 def _table(kind: str) -> str:
@@ -47,4 +50,9 @@ def _out(row: sqlite3.Row, kind: str) -> dict:
     for k in ("is_default", "enabled"):
         if k in d:
             d[k] = bool(d[k])
+    if isinstance(d.get("options"), str):
+        try:
+            d["options"] = json.loads(d["options"] or "{}")
+        except Exception:  # noqa: BLE001
+            d["options"] = {}
     return d

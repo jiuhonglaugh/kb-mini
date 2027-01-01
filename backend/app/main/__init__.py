@@ -27,8 +27,8 @@ from ..mcp_server import mcp
 from ..middleware import McpSlashMiddleware, SecurityHeadersMiddleware
 from ..routers import (
     admin_router, audit_router, auth_router, dashboard_router,
-    devtools_router, documents_router, eval_router, feedback_router, kb_router, profiles_router,
-    qa_router, scope_router, team_router,
+    devtools_router, documents_router, eval_router, feedback_router, kb_router, ocr_router,
+    profiles_router, qa_router, scope_router, team_router,
 )
 from .errors import _runtime_error_handler, _unhandled_error_handler
 from .frontend import (
@@ -83,6 +83,7 @@ app.include_router(qa_router.router)
 app.include_router(devtools_router.router)
 app.include_router(admin_router.router)
 app.include_router(profiles_router.router)
+app.include_router(ocr_router.router)
 app.include_router(audit_router.router)
 app.include_router(dashboard_router.router)
 app.include_router(team_router.router)

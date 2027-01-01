@@ -2,7 +2,7 @@
   <div class="profiles-page">
     <div class="page-head">
       <h1><Boxes :size="23" class="head-ic" /> 模型接口</h1>
-      <p class="t2">统一管理个人与团队的向量化、问答、重排序接口：先选「范围」，再选「类型」。</p>
+      <p class="t2">统一管理个人与团队的向量化、问答、重排序、OCR 接口：先选「范围」，再选「类型」。</p>
     </div>
 
     <!-- 筛选条：范围（个人 / 各团队） + 类型 -->
@@ -28,6 +28,7 @@
           <button :class="{ on: kind === 'embedding' }" @click="setKind('embedding')">🧠 向量化</button>
           <button :class="{ on: kind === 'qa' }" @click="setKind('qa')">💬 问答</button>
           <button :class="{ on: kind === 'rerank' }" @click="setKind('rerank')">🎯 重排</button>
+          <button :class="{ on: kind === 'ocr' }" @click="setKind('ocr')">🔍 OCR 识别</button>
         </div>
       </div>
       <p v-if="!activeTeam" class="hint f-hint">
@@ -53,7 +54,7 @@
 
 <script setup>
 // 模型接口统一页：合并原「系统设置」里的三个 ProfileManager 页签与「团队与权限」里的团队接口卡片，
-// 通过「范围（个人 / 团队）× 类型（向量化 / 问答 / 重排）」筛选，同一个 ProfileManager 组件复用。
+// 通过「范围（个人 / 团队）× 类型（向量化 / 问答 / 重排 / OCR）」筛选，同一个 ProfileManager 组件复用。
 import { ref, computed, onActivated, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Boxes } from 'lucide-vue-next'
@@ -64,7 +65,7 @@ import ProfileManager from '../components/ProfileManager.vue'
 const route = useRoute()
 const router = useRouter()
 
-const kinds = ['embedding', 'qa', 'rerank']
+const kinds = ['embedding', 'qa', 'rerank', 'ocr']
 const teams = ref([])
 const teamsReady = ref(false)
 const kind = ref(kinds.includes(String(route.query.kind)) ? String(route.query.kind) : 'embedding')

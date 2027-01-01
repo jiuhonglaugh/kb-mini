@@ -1,9 +1,9 @@
-"""向量化接口 / 问答接口 / 重排序接口的注册表路由（增改删查、设默认、测试、拉模型）。"""
+"""向量化 / 问答 / 重排 / OCR 接口的注册表路由（增改删查、设默认、测试、拉模型）。"""
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from .. import auth, llm, profiles, rerank
+from .. import auth, llm, ocr, profiles, rerank
 from ..schemas import OkOut, ProfileIn, ProfileTestIn
 
 router = APIRouter(prefix="/api/profiles", tags=["profiles"])
@@ -189,6 +189,91 @@ def rerank_models(payload: ProfileTestIn, user=Depends(auth.current_user)):
     base, _model, key = _resolve_test_values(user["id"], profiles.KIND_RERANK, payload)
     try:
         models = llm.list_models(base, key, timeout=15.0)
+    except llm.LLMError as e:
+        return {"ok": False, "models": [], "error": str(e)}
+    return {"ok": True, "models": models}
+
+
+# ---------- OCR 接口 ----------
+def _resolve_ocr_test_values(user_id: int, payload: ProfileTestIn) -> tuple[str, str, str, str, str]:
+    """解析 OCR 测试参数：(engine, model_id, base_url, model, api_key)。"""
+    if payload.profile_id:
+        row = profiles.get_profile_raw(user_id, profiles.KIND_OCR, payload.profile_id)
+        if row is None:
+            raise HTTPException(status_code=404, detail="接口不存在")
+        engine = str(payload.engine or row["engine"] or "local").strip().lower()
+        model_id = payload.model_id if payload.model_id is not None else (row["model_id"] or "")
+        base = payload.base_url or row["base_url"]
+        model = payload.model or row["model"]
+        key = payload.api_key
+        if key is None or key == "" or "*" in key:
+            key = row["api_key"]
+        return engine, str(model_id).strip(), str(base).strip(), str(model).strip(), str(key)
+    engine = str(payload.engine or "local").strip().lower()
+    model_id = str(payload.model_id or "").strip()
+    base = str(payload.base_url or "").strip()
+    model = str(payload.model or "").strip()
+    key = payload.api_key
+    if key is None or key == "" or "*" in key:
+        dflt = profiles.default_profile(user_id, profiles.KIND_OCR)
+        key = dflt["api_key"] if dflt else ""
+    return engine, model_id, base, model, str(key or "")
+
+
+@router.get("/ocr")
+def list_ocr(user=Depends(auth.current_user)):
+    auth.audit(user["id"], "web", "list_profiles", "ocr")
+    return profiles.list_profiles(user["id"], profiles.KIND_OCR)
+
+
+@router.post("/ocr", status_code=201)
+def create_ocr(payload: ProfileIn, user=Depends(auth.current_user)):
+    r = profiles.create_profile(user["id"], profiles.KIND_OCR, payload.model_dump())
+    auth.audit(user["id"], "web", "profile_create", "ocr")
+    return r
+
+
+@router.put("/ocr/{pid}")
+def update_ocr(pid: int, payload: ProfileIn, user=Depends(auth.current_user)):
+    r = profiles.update_profile(user["id"], profiles.KIND_OCR, pid, payload.model_dump())
+    auth.audit(user["id"], "web", "profile_update", f"ocr:{pid}")
+    return r
+
+
+@router.delete("/ocr/{pid}", response_model=OkOut)
+def delete_ocr(pid: int, user=Depends(auth.current_user)):
+    profiles.delete_profile(user["id"], profiles.KIND_OCR, pid)
+    auth.audit(user["id"], "web", "profile_delete", f"ocr:{pid}")
+    return OkOut(message="已删除")
+
+
+@router.post("/ocr/{pid}/default", response_model=OkOut)
+def set_default_ocr(pid: int, user=Depends(auth.current_user)):
+    profiles.update_profile(user["id"], profiles.KIND_OCR, pid, {"is_default": True})
+    auth.audit(user["id"], "web", "profile_set_default", f"ocr:{pid}")
+    return OkOut(message="已设为默认")
+
+
+@router.post("/ocr/test")
+def test_ocr_profile(payload: ProfileTestIn, user=Depends(auth.current_user)):
+    engine, model_id, base, model, key = _resolve_ocr_test_values(user["id"], payload)
+    ok, message = ocr.test_ocr(engine, model_id, base, key, model)
+    auth.audit(user["id"], "web", "profile_test", f"ocr ok={ok}")
+    return {"ok": ok, "message": message}
+
+
+@router.post("/ocr/models")
+def ocr_remote_models(payload: ProfileTestIn, user=Depends(auth.current_user)):
+    """远程视觉接口：拉取上游模型列表。"""
+    base = str(payload.base_url or "").strip()
+    key = payload.api_key
+    if key is None or key == "" or "*" in key:
+        dflt = profiles.default_profile(user["id"], profiles.KIND_OCR)
+        key = dflt["api_key"] if dflt else ""
+    if not base:
+        raise HTTPException(status_code=400, detail="请先填写接口地址")
+    try:
+        models = llm.list_models(base, str(key), timeout=15.0)
     except llm.LLMError as e:
         return {"ok": False, "models": [], "error": str(e)}
     return {"ok": True, "models": models}

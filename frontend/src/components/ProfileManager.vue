@@ -24,6 +24,7 @@
             <div class="pm-badges">
               <span v-if="p.is_default" class="badge default">★ 默认接口</span>
               <span v-if="!isEmb && !p.enabled" class="badge off">已停用</span>
+              <span v-if="isOcr && p.engine === 'local' && p.model_id && !isModelInstalled(p.model_id)" class="badge off">模型未下载</span>
             </div>
           </div>
           <div v-if="!readonly" class="pm-tools">
@@ -31,8 +32,25 @@
             <button class="icon-btn danger" @click="removeProfile(p)" title="删除接口">🗑</button>
           </div>
         </div>
-        <div class="pm-url" :title="p.base_url"><span class="globe">🌐</span><span class="txt">{{ p.base_url }}</span></div>
-        <div class="pm-stats">
+        <div class="pm-url" :title="isOcr && p.engine === 'local' ? modelName(p.model_id) : p.base_url">
+          <span class="globe">{{ isOcr && p.engine === 'local' ? '💻' : '🌐' }}</span>
+          <span class="txt">{{ isOcr && p.engine === 'local' ? ('本地引擎 · ' + modelName(p.model_id)) : p.base_url }}</span>
+        </div>
+        <div v-if="isOcr" class="pm-stats">
+          <div class="pm-stat">
+            <span class="k">引擎</span>
+            <span class="v">{{ p.engine === 'vision' ? '远程视觉' : '本地 CPU' }}</span>
+          </div>
+          <div class="pm-stat">
+            <span class="k">模型</span>
+            <span class="v" :title="p.engine === 'vision' ? p.model : p.model_id">{{ p.engine === 'vision' ? (p.model || '—') : modelName(p.model_id) }}</span>
+          </div>
+          <div class="pm-stat">
+            <span class="k">状态</span>
+            <span class="v" :class="p.enabled ? 'ok' : 'warn'">{{ p.enabled ? '启用' : '停用' }}</span>
+          </div>
+        </div>
+        <div v-else class="pm-stats">
           <div class="pm-stat">
             <span class="k">模型</span>
             <span class="v" :title="p.model || modelPlaceholder">{{ p.model || modelPlaceholder }}</span>
@@ -74,19 +92,59 @@
             <label>名称</label>
             <input v-model="draft.name" placeholder="例如：本地 m3e / 通义千问" />
           </div>
-          <div class="field full">
-            <label>接口地址（{{ isRerank ? '指向 /rerank 或服务根地址' : 'OpenAI 兼容，指向 /v1' }}）</label>
+          <template v-if="isOcr">
+            <div class="field full">
+              <label>引擎类型</label>
+              <div class="engine-seg">
+                <button type="button" :class="{ on: draft.engine === 'local' }" @click="draft.engine = 'local'">💻 本地引擎（离线 · CPU）</button>
+                <button type="button" :class="{ on: draft.engine === 'vision' }" @click="draft.engine = 'vision'">☁ 远程视觉接口</button>
+              </div>
+            </div>
+            <div v-if="draft.engine === 'local'" class="field full">
+              <label>本地 OCR 模型（镜像不内置，选中后需下载到本机）</label>
+              <select v-model="draft.model_id" class="ocr-select">
+                <option value="" disabled>请选择模型…</option>
+                <option v-for="m in catalog" :key="m.id" :value="m.id">
+                  {{ m.name }} · {{ fmtSize(m.total_size) }}{{ m.state === 'installed' ? ' · 已安装' : (m.state === 'downloading' || m.state === 'cancelling' ? ' · 下载中' : (m.state === 'failed' ? ' · 下载失败' : '')) }}
+                </option>
+              </select>
+            </div>
+            <div v-if="draft.engine === 'local' && selectedModel" class="field full ocr-mbox">
+              <div class="ocr-mdesc">{{ selectedModel.desc }}</div>
+              <div class="ocr-mmeta">语言：{{ (selectedModel.langs || []).join(' / ') }} · 合计 {{ fmtSize(selectedModel.total_size) }}（{{ selectedModel.files_count }} 个文件）</div>
+              <div v-if="selectedModel.state === 'installed'" class="ocr-line ok">
+                <span>✓ 模型已安装（{{ fmtSize(selectedModel.installed_size || selectedModel.total_size) }}）</span>
+                <button type="button" class="ghost small" @click="removeModel(selectedModel)">卸载</button>
+              </div>
+              <div v-else-if="selectedModel.state === 'downloading' || selectedModel.state === 'cancelling'" class="ocr-dl">
+                <div class="progress-track"><div class="progress-fill" :style="{ width: (selectedModel.progress?.percent || 0) + '%' }"></div></div>
+                <div class="ocr-dl-meta">
+                  <span>{{ selectedModel.state === 'cancelling' ? '正在取消…' : (selectedModel.progress?.phase === 'verifying' ? '校验文件…' : (Math.round(selectedModel.progress?.percent || 0) + '%')) }}</span>
+                  <span v-if="selectedModel.state === 'downloading' && selectedModel.progress?.speed">{{ fmtSpeed(selectedModel.progress.speed) }}<template v-if="selectedModel.progress.eta"> · 剩余 {{ fmtEta(selectedModel.progress.eta) }}</template></span>
+                  <span class="spacer"></span>
+                  <button type="button" class="ghost small" :disabled="selectedModel.state === 'cancelling'" @click="cancelDownload(selectedModel)">取消下载</button>
+                </div>
+              </div>
+              <div v-else class="ocr-dl">
+                <button type="button" class="primary small" @click="startDownload(selectedModel)">⬇ 下载模型（{{ fmtSize(selectedModel.total_size) }}）</button>
+                <div v-if="selectedModel.state === 'failed'" class="ocr-err">下载失败：{{ selectedModel.error || '未知错误' }}</div>
+                <div v-else class="hint-line">模型文件保存在 data/models/ocr/，下载一次即可复用，不随镜像分发。</div>
+              </div>
+            </div>
+          </template>
+          <div v-if="!isOcr || draft.engine === 'vision'" class="field full">
+            <label>接口地址（{{ isRerank ? '指向 /rerank 或服务根地址' : (isOcr ? 'OpenAI 兼容，指向 /v1' : 'OpenAI 兼容，指向 /v1') }}）</label>
             <div class="input-with-btn">
               <input v-model="draft.base_url" placeholder="http://<host>:8000/v1" />
               <button type="button" class="ghost" @click="fetchModels" :disabled="fetching">{{ fetching ? '获取中…' : '获取模型' }}</button>
             </div>
           </div>
-          <div class="field">
-            <label>模型名称</label>
+          <div v-if="!isOcr || draft.engine === 'vision'" class="field">
+            <label>{{ isOcr ? '视觉模型名称' : '模型名称' }}</label>
             <div ref="pickerEl" class="model-picker" :class="{ open: modelOpen }">
               <input
                 v-model="draft.model"
-                :placeholder="isEmb ? '留空自动探测' : (isRerank ? '例如 bge-reranker-v2-m3（部分服务可留空）' : '例如 qwen-plus')"
+                :placeholder="isEmb ? '留空自动探测' : (isRerank ? '例如 bge-reranker-v2-m3（部分服务可留空）' : (isOcr ? '例如 qwen-vl-max / glm-4v' : '例如 qwen-plus'))"
                 autocomplete="off"
                 @focus="onModelFocus"
                 @input="onModelInput"
@@ -119,7 +177,7 @@
             <label>向量维度</label>
             <input v-model.number="draft.dimensions" type="number" min="0" placeholder="0 = 自动探测" />
           </div>
-          <div class="field full">
+          <div v-if="!isOcr || draft.engine === 'vision'" class="field full">
             <label>API Key（{{ editing ? '留空保持不变' : '无认证可留空' }}）</label>
             <input v-model="draft.api_key" type="password" :placeholder="editing && draft.api_key_set ? '已配置，留空不修改' : '无认证服务留空即可'" />
           </div>
@@ -127,12 +185,19 @@
             <div class="field"><label>批量大小</label><input v-model.number="draft.batch_size" type="number" min="1" /></div>
             <div class="field"><label>超时（秒）</label><input v-model.number="draft.timeout" type="number" min="1" /></div>
           </template>
+          <template v-else-if="isOcr">
+            <div v-if="draft.engine === 'local'" class="field"><label>CPU 线程数（1~32）</label><input v-model.number="draft.options.threads" type="number" min="1" max="32" /></div>
+            <div v-else class="field"><label>超时（秒）</label><input v-model.number="draft.timeout" type="number" min="1" /></div>
+            <div class="field"><label class="toggle"><input v-model="draft.enabled" type="checkbox" /> 启用</label></div>
+          </template>
           <template v-else>
             <div class="field"><label>超时（秒）</label><input v-model.number="draft.timeout" type="number" min="1" /></div>
             <div class="field"><label class="toggle"><input v-model="draft.enabled" type="checkbox" /> 启用</label></div>
           </template>
           <div class="field full"><label class="toggle"><input v-model="draft.is_default" type="checkbox" /> 设为默认接口</label></div>
           <div v-if="isRerank" class="field full hint-line">支持 OpenAI 风格 /rerank 接口，兼容 Jina、Cohere、SiliconFlow、Xinference、vLLM、TEI 等服务的响应格式；未配置或调用失败时自动回退粗排，不影响检索与问答。</div>
+          <div v-if="isOcr && draft.engine === 'local'" class="field full hint-line">本地引擎在 NAS 的 CPU 上离线识别，不联网、无调用费用；模型权重按需下载（存 data/models/ocr/），可随时卸载，镜像本身不含模型。</div>
+          <div v-if="isOcr && draft.engine === 'vision'" class="field full hint-line">远程视觉接口需填写支持图片输入的多模态模型（如 qwen-vl-max、glm-4v、gpt-4o）；图片会发送到该接口，请注意文档隐私。</div>
           <div v-if="fetchMsg" class="field full" :class="fetchOk ? 'ok-text' : 'warn-text-inline'">{{ fetchMsg }}</div>
         </div>
         <div class="modal-actions">
@@ -155,13 +220,19 @@ const props = defineProps({
 })
 const isEmb = computed(() => props.kind === 'embedding')
 const isRerank = computed(() => props.kind === 'rerank')
+const isOcr = computed(() => props.kind === 'ocr')
 const isTeam = computed(() => props.teamId !== null && props.teamId !== undefined && props.teamId !== '')
-const kindLabel = computed(() => isEmb.value ? '向量化接口' : (isRerank.value ? '重排序接口' : '问答接口'))
-const icon = computed(() => isEmb.value ? '🧠' : (isRerank.value ? '🎯' : '💬'))
-const cardCls = computed(() => isEmb.value ? 'is-emb' : (isRerank.value ? 'is-rerank' : 'is-qa'))
-const headTitle = computed(() => `${icon.value} ${isEmb.value ? '向量化接口' : (isRerank.value ? '重排序接口' : '问答服务接口')}`)
+const kindLabel = computed(() => isEmb.value ? '向量化接口' : (isRerank.value ? '重排序接口' : (isOcr.value ? 'OCR 接口' : '问答接口')))
+const icon = computed(() => isEmb.value ? '🧠' : (isRerank.value ? '🎯' : (isOcr.value ? '🔍' : '💬')))
+const cardCls = computed(() => isEmb.value ? 'is-emb' : (isRerank.value ? 'is-rerank' : (isOcr.value ? 'is-ocr' : 'is-qa')))
+const headTitle = computed(() => `${icon.value} ${isEmb.value ? '向量化接口' : (isRerank.value ? '重排序接口' : (isOcr.value ? 'OCR 识别接口' : '问答服务接口'))}`)
 const modelPlaceholder = computed(() => isEmb.value ? '自动探测' : '—')
 const headDesc = computed(() => {
+  if (isOcr.value) {
+    return isTeam.value
+      ? '团队共享接口：团队知识库导入扫描件 / 图片时，默认使用标记的团队 OCR 接口。'
+      : '扫描件与图片识别默认使用标记的接口：本地引擎离线免费（首次需下载模型），远程视觉接口效果更强。未配置任何启用的 OCR 接口时，OCR 不生效。'
+  }
   if (isTeam.value) {
     if (isEmb.value) return '团队共享接口：团队知识库只能绑定本团队的向量化接口，删除前需先改绑引用它的知识库。'
     if (isRerank.value) return '团队共享接口：团队知识库检索默认使用标记的团队重排序接口；未配置时自动回退粗排。'
@@ -201,7 +272,7 @@ function onDocClick(e) {
   if (pickerEl.value && !pickerEl.value.contains(e.target)) modelOpen.value = false
 }
 onMounted(() => document.addEventListener('click', onDocClick))
-onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
+onBeforeUnmount(() => { document.removeEventListener('click', onDocClick); stopPolling() })
 
 function onModelFocus() { if (models.value.length) modelOpen.value = true }
 function onModelInput() { modelActive.value = 0; modelOpen.value = models.value.length > 0 }
@@ -222,6 +293,9 @@ function pickModel(m) {
 function emptyDraft() {
   if (isEmb.value) {
     return { name: '', base_url: '', api_key: '', model: '', dimensions: 0, batch_size: 32, timeout: 30, enabled: true, is_default: false, api_key_set: false }
+  }
+  if (isOcr.value) {
+    return { name: '', engine: 'local', model_id: '', base_url: '', api_key: '', model: '', timeout: 60, enabled: true, is_default: false, api_key_set: false, options: { threads: 3 } }
   }
   return { name: '', base_url: '', api_key: '', model: '', timeout: isRerank.value ? 15 : 60, enabled: true, is_default: false, api_key_set: false }
 }
@@ -272,6 +346,7 @@ function openCreate() {
   modelOpen.value = false
   modelActive.value = 0
   fetchMsg.value = ''
+  if (isOcr.value) loadCatalog()
   modal.value = true
 }
 function openEdit(p) {
@@ -282,6 +357,12 @@ function openEdit(p) {
   modelOpen.value = false
   modelActive.value = 0
   fetchMsg.value = ''
+  if (isOcr.value) {
+    if (!draft.value.options || typeof draft.value.options !== 'object') draft.value.options = { threads: 3 }
+    else draft.value.options = { ...draft.value.options }
+    if (!draft.value.engine) draft.value.engine = 'local'
+    loadCatalog()
+  }
   modal.value = true
 }
 function closeModal() { modal.value = false; modelOpen.value = false }
@@ -311,11 +392,21 @@ async function fetchModels() {
 }
 
 async function saveProfile() {
-  if (!draft.value.name?.trim() || !draft.value.base_url?.trim()) { toast('请填写名称与接口地址', 'error'); return }
+  if (!draft.value.name?.trim()) { toast('请填写名称', 'error'); return }
+  if (isOcr.value) {
+    if (draft.value.engine === 'local') {
+      if (!draft.value.model_id) { toast('请选择本地 OCR 模型', 'error'); return }
+    } else if (!draft.value.base_url?.trim() || !draft.value.model?.trim()) {
+      toast('远程视觉接口需填写接口地址与模型名称', 'error'); return
+    }
+  } else if (!draft.value.base_url?.trim()) {
+    toast('请填写名称与接口地址', 'error'); return
+  }
   saving.value = true
   try {
     const payload = { ...draft.value }
     delete payload.api_key_set
+    if (isOcr.value) payload.options = { threads: Number(draft.value.options?.threads || 3) }
     if (editing.value) await put(`${base.value}/${draft.value.id}`, payload)
     else await post(base.value, payload)
     toast('已保存', 'success')
@@ -350,6 +441,77 @@ async function testProfile(p) {
     testResult.value = { id: p.id, ok: false, message: e.message || '请求失败' }
   } finally { testingId.value = null }
 }
+
+// ===== OCR 本地模型清单与下载（仅 OCR 类型使用） =====
+const catalog = ref([])
+let pollTimer = null
+const catalogMap = computed(() => Object.fromEntries(catalog.value.map(m => [m.id, m])))
+const selectedModel = computed(() => catalog.value.find(m => m.id === draft.value.model_id) || null)
+
+function syncPoll(tick) {
+  const busy = catalog.value.some(m => m.state === 'downloading' || m.state === 'cancelling')
+  if (busy && !pollTimer) pollTimer = setInterval(tick, 900)
+  if (!busy && pollTimer) { clearInterval(pollTimer); pollTimer = null }
+}
+async function loadCatalog() {
+  if (!isOcr.value) return
+  try {
+    const r = await get('/api/ocr/models', { silent: true })
+    catalog.value = Array.isArray(r) ? r : (r.items || [])
+  } catch { /* 静默：清单拉取失败不阻塞接口编辑 */ }
+  syncPoll(loadCatalog)
+}
+function stopPolling() { if (pollTimer) { clearInterval(pollTimer); pollTimer = null } }
+
+function modelName(id) {
+  const m = catalogMap.value[id]
+  return m ? m.name : (id || '未选择')
+}
+function isModelInstalled(id) { return catalogMap.value[id]?.state === 'installed' }
+function fmtSize(b) {
+  const n = Number(b || 0)
+  if (n >= 1024 * 1024 * 1024) return (n / 1024 / 1024 / 1024).toFixed(2) + ' GB'
+  if (n >= 1024 * 1024) return (n / 1024 / 1024).toFixed(1) + ' MB'
+  if (n >= 1024) return Math.round(n / 1024) + ' KB'
+  return n + ' B'
+}
+function fmtSpeed(bps) { return fmtSize(bps) + '/s' }
+function fmtEta(sec) {
+  const n = Math.round(Number(sec || 0))
+  if (n < 60) return n + ' 秒'
+  if (n < 3600) return Math.floor(n / 60) + ' 分 ' + (n % 60) + ' 秒'
+  return Math.floor(n / 3600) + ' 小时 ' + Math.floor((n % 3600) / 60) + ' 分'
+}
+
+async function startDownload(m) {
+  if (!m) return
+  try {
+    await post(`/api/ocr/models/${m.id}/download`, null, { silent: true })
+    await loadCatalog()
+  } catch (e) { toast(e.message || '启动下载失败', 'error') }
+}
+async function cancelDownload(m) {
+  if (!m) return
+  try {
+    await post(`/api/ocr/models/${m.id}/cancel`, null, { silent: true })
+    await loadCatalog()
+  } catch (e) { toast(e.message || '取消失败', 'error') }
+}
+async function removeModel(m) {
+  if (!m) return
+  const ok = await askConfirm(`确定卸载本地模型「${m.name}」？删除后下次使用需重新下载。`, '卸载本地模型', '确认卸载', true)
+  if (!ok) return
+  try {
+    await del(`/api/ocr/models/${m.id}`)
+    toast('已卸载本地模型', 'success')
+    await loadCatalog()
+  } catch (e) { /* 失败原因已由 api 层统一提示（含被引用提示） */ }
+}
+
+watch([() => props.kind, base], () => {
+  if (isOcr.value) loadCatalog()
+  else stopPolling()
+}, { immediate: true })
 </script>
 
 <style scoped>
@@ -467,5 +629,20 @@ async function testProfile(p) {
 .tag.green { background: #e9f9f0; color: var(--ok); }
 .tag.red { background: var(--danger-soft); color: var(--danger); }
 .empty-line { color: var(--muted); font-size: 13px; padding: 20px 0; }
+/* OCR 接口：暖橙渐变，与其他三类区分 */
+.pm-card.is-ocr { background: linear-gradient(140deg, #e07a3f, #ef9152 55%, #f7ab6e); }
+.engine-seg { display: inline-flex; gap: 4px; background: var(--line-soft); border-radius: 9px; padding: 3px; flex-wrap: wrap; width: 100%; }
+.engine-seg button { flex: 1; border: none; background: transparent; padding: 7px 10px; font-size: 12.5px; color: var(--muted); border-radius: 7px; cursor: pointer; }
+.engine-seg button:hover { color: var(--text); }
+.engine-seg button.on { background: #fff; color: var(--primary); font-weight: 600; box-shadow: 0 1px 4px rgba(30, 40, 90, .12); }
+.ocr-mbox { border: 1px solid var(--line); border-radius: 11px; padding: 12px 13px; background: var(--line-soft); display: flex; flex-direction: column; gap: 8px; }
+.ocr-mdesc { font-size: 12.5px; color: var(--text); line-height: 1.6; }
+.ocr-mmeta { font-size: 11.5px; color: var(--muted); line-height: 1.5; }
+.ocr-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12.5px; }
+.ocr-line.ok { color: var(--ok); font-weight: 600; }
+.ocr-dl { display: flex; flex-direction: column; gap: 7px; }
+.ocr-dl-meta { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
+.ocr-dl-meta .spacer { flex: 1; }
+.ocr-err { font-size: 12px; color: var(--danger); line-height: 1.5; word-break: break-all; }
 @media (max-width: 640px) { .modal-body { grid-template-columns: 1fr; } }
 </style>

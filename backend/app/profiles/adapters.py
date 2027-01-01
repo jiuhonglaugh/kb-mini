@@ -1,6 +1,7 @@
 """接口注册表：执行层 cfg 转换与重排/问答接口解析。"""
 from __future__ import annotations
 
+import json
 import sqlite3
 
 from fastapi import HTTPException
@@ -42,6 +43,26 @@ def to_rerank_cfg(row: sqlite3.Row) -> dict:
         "rerank_model": row["model"],
         "rerank_timeout": row["timeout"],
         "rerank_enabled": bool(row["enabled"]),
+    }
+
+
+def to_ocr_cfg(row: sqlite3.Row) -> dict:
+    """转成 OCR 执行层配置 dict（含真实密钥）；options 还原为字典。"""
+    try:
+        options = json.loads(row["options"] or "{}")
+    except Exception:  # noqa: BLE001
+        options = {}
+    if not isinstance(options, dict):
+        options = {}
+    return {
+        "engine": row["engine"] or "local",
+        "model_id": row["model_id"] or "",
+        "base_url": row["base_url"],
+        "api_key": row["api_key"],
+        "model": row["model"],
+        "options": options,
+        "timeout": row["timeout"],
+        "enabled": bool(row["enabled"]),
     }
 
 

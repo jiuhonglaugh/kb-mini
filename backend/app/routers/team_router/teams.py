@@ -103,6 +103,7 @@ def delete_team(team_id: int, user=Depends(auth.current_user)):
         conn.execute("DELETE FROM embedding_profiles WHERE scope='team' AND team_id=?", (team_id,))
         conn.execute("DELETE FROM qa_profiles WHERE scope='team' AND team_id=?", (team_id,))
         conn.execute("DELETE FROM rerank_profiles WHERE scope='team' AND team_id=?", (team_id,))
+        conn.execute("DELETE FROM ocr_profiles WHERE scope='team' AND team_id=?", (team_id,))
         conn.execute("DELETE FROM teams WHERE id=?", (team_id,))
     auth.audit(user["id"], _channel(), "team_delete", f"team={team_id}",
                team_id=team_id, resource_type="team", resource_id=team_id)

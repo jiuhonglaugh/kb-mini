@@ -1,11 +1,45 @@
 """接口注册表：新建、更新、引用检查与删除。"""
 from __future__ import annotations
 
+import json
+
 from fastapi import HTTPException
 
 from ..database import get_db
 from . import common as C
 from .query import get_profile
+
+def _ocr_options(raw) -> str:
+    """OCR 扩展参数归一：仅保留 CPU 线程数 threads（1~32，默认 3），存 JSON 字符串。"""
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw or "{}")
+        except Exception:  # noqa: BLE001
+            raw = {}
+    if not isinstance(raw, dict):
+        raw = {}
+    try:
+        threads = int(raw.get("threads", 3))
+    except (TypeError, ValueError):
+        threads = 3
+    threads = max(1, min(threads, 32))
+    return json.dumps({"threads": threads}, ensure_ascii=False)
+
+
+def _ocr_validate(engine: str, model_id: str, base_url: str, model: str) -> str:
+    """校验 OCR 接口的必填项；返回错误文案，空串表示通过。"""
+    if engine not in ("local", "vision"):
+        return "OCR 引擎类型仅支持 local（本地引擎）或 vision（远程视觉接口）"
+    if engine == "local":
+        from .. import ocr
+        if ocr.get_model(model_id) is None:
+            return "请选择已支持的本地 OCR 模型"
+        return ""
+    if not base_url.strip():
+        return "远程视觉接口需填写接口地址"
+    if not model.strip():
+        return "远程视觉接口需填写模型名称"
+    return ""
 
 
 def create_profile(owner_id: int, kind: str, payload: dict, scope: str = C.SCOPE_USER,
@@ -54,6 +88,24 @@ def create_profile(owner_id: int, kind: str, payload: dict, scope: str = C.SCOPE
             })
             if not cols["base_url"] or not cols["model"]:
                 raise HTTPException(status_code=400, detail="接口地址与模型名称不能为空")
+        elif kind == C.KIND_OCR:
+            engine = str(fields.get("engine") or "local").strip().lower()
+            model_id = str(fields.get("model_id") or "").strip()
+            base_url = str(fields.get("base_url") or "").strip()
+            model = str(fields.get("model") or "").strip()
+            err = _ocr_validate(engine, model_id, base_url, model)
+            if err:
+                raise HTTPException(status_code=400, detail=err)
+            cols.update({
+                "engine": engine,
+                "model_id": model_id,
+                "base_url": base_url,
+                "api_key": str(fields.get("api_key") or ""),
+                "model": model,
+                "options": _ocr_options(fields.get("options")),
+                "enabled": 0 if fields.get("enabled") is False else 1,
+                "timeout": float(fields.get("timeout") or (60.0 if engine == "vision" else 30.0)),
+            })
         else:  # KIND_RERANK：地址必填，模型可空（部分服务单模型）
             en = fields.get("enabled")
             cols.update({
@@ -111,6 +163,7 @@ def update_profile(owner_id: int, kind: str, profile_id: int, payload: dict,
             C.KIND_EMBEDDING: ("dimensions", "batch_size", "timeout", "max_retries", "probe_text"),
             C.KIND_QA: ("timeout",),
             C.KIND_RERANK: ("timeout",),
+            C.KIND_OCR: ("timeout",),
         }[kind]
         for k in text_fields:
             if k in fields and fields[k] is not None:
@@ -126,7 +179,26 @@ def update_profile(owner_id: int, kind: str, profile_id: int, payload: dict,
                     sets.append(f"{k}=?"); vals.append(float(fields[k]))
                 else:
                     sets.append(f"{k}=?"); vals.append(str(fields[k]))
-        if kind in (C.KIND_QA, C.KIND_RERANK) and "enabled" in fields and fields["enabled"] is not None:
+        if kind == C.KIND_OCR:
+            # OCR：engine / model_id / options 需按合并后的最终值校验
+            row = conn.execute(f"SELECT * FROM {t} WHERE id=? AND {where}", (profile_id, oid)).fetchone()
+            engine = fields.get("engine") if fields.get("engine") is not None else row["engine"]
+            engine = str(engine or "local").strip().lower()
+            if fields.get("engine") is not None:
+                sets.append("engine=?"); vals.append(engine)
+            model_id = row["model_id"]
+            if fields.get("model_id") is not None:
+                model_id = str(fields.get("model_id") or "").strip()
+                sets.append("model_id=?"); vals.append(model_id)
+            if fields.get("options") is not None:
+                sets.append("options=?"); vals.append(_ocr_options(fields.get("options")))
+            base = fields["base_url"] if fields.get("base_url") is not None else row["base_url"]
+            mdl = fields["model"] if fields.get("model") is not None else row["model"]
+            err = _ocr_validate(engine, model_id, str(base or ""), str(mdl or ""))
+            if err:
+                raise HTTPException(status_code=400, detail=err)
+
+        if kind in (C.KIND_QA, C.KIND_RERANK, C.KIND_OCR) and "enabled" in fields and fields["enabled"] is not None:
             sets.append("enabled=?"); vals.append(int(bool(fields["enabled"])))
 
         if is_default is True:

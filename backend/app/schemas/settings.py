@@ -28,6 +28,10 @@ class ProfileIn(BaseModel):
     probe_text: str | None = None
     enabled: bool | None = None
     is_default: bool | None = None
+    # OCR 接口：engine=local 走本地模型（model_id 指向内置清单）；engine=vision 走远程视觉接口
+    engine: str | None = None
+    model_id: str | None = None
+    options: dict | None = None
 
 
 class ProfileTestIn(BaseModel):
@@ -36,3 +40,5 @@ class ProfileTestIn(BaseModel):
     base_url: str | None = None
     api_key: str | None = None
     model: str | None = None
+    engine: str | None = None
+    model_id: str | None = None

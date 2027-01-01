@@ -1,9 +1,9 @@
-"""团队模型接口（embedding / qa / rerank）：团队 owner/admin 维护，成员可读。"""
+"""团队模型接口（embedding / qa / rerank / ocr）：团队 owner/admin 维护，成员可读。"""
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from ... import auth, llm, permissions, profiles, rerank
+from ... import auth, llm, ocr, permissions, profiles, rerank
 from ...schemas import OkOut, ProfileIn, ProfileTestIn
 from .common import _channel, _require_team_admin_or_owner, _team_or_404
 
@@ -15,13 +15,14 @@ _TEAM_KINDS = {
     "embedding": profiles.KIND_EMBEDDING,
     "qa": profiles.KIND_QA,
     "rerank": profiles.KIND_RERANK,
+    "ocr": profiles.KIND_OCR,
 }
 
 
 def _team_kind(kind: str) -> str:
     k = _TEAM_KINDS.get((kind or "").strip().lower())
     if k is None:
-        raise HTTPException(status_code=404, detail="接口类型仅支持 embedding / qa / rerank")
+        raise HTTPException(status_code=404, detail="接口类型仅支持 embedding / qa / rerank / ocr")
     return k
 
 
@@ -55,6 +56,31 @@ def _resolve_team_test_values(team_id: int, kind: str, payload: ProfileTestIn) -
     return base, model, str(key)
 
 
+def _resolve_team_ocr_test_values(team_id: int, payload: ProfileTestIn) -> tuple[str, str, str, str, str]:
+    """团队 OCR 接口测试参数：(engine, model_id, base_url, model, api_key)。"""
+    if payload.profile_id:
+        row = profiles.get_profile_raw(team_id, profiles.KIND_OCR, payload.profile_id, scope=profiles.SCOPE_TEAM)
+        if row is None:
+            raise HTTPException(status_code=404, detail="接口不存在")
+        engine = str(payload.engine or row["engine"] or "local").strip().lower()
+        model_id = payload.model_id if payload.model_id is not None else (row["model_id"] or "")
+        base = payload.base_url or row["base_url"]
+        model = payload.model or row["model"]
+        key = payload.api_key
+        if key is None or key == "" or "*" in key:
+            key = row["api_key"]
+        return engine, str(model_id).strip(), str(base).strip(), str(model).strip(), str(key)
+    engine = str(payload.engine or "local").strip().lower()
+    model_id = str(payload.model_id or "").strip()
+    base = str(payload.base_url or "").strip()
+    model = str(payload.model or "").strip()
+    key = payload.api_key
+    if key is None or key == "" or "*" in key:
+        dflt = profiles.default_profile(team_id, profiles.KIND_OCR, scope=profiles.SCOPE_TEAM)
+        key = dflt["api_key"] if dflt else ""
+    return engine, model_id, base, model, str(key or "")
+
+
 @router.get("/teams/{team_id}/profiles/{kind}")
 def list_team_profiles(team_id: int, kind: str, user=Depends(auth.current_user)):
     _team_or_404(team_id)
@@ -77,15 +103,19 @@ def test_team_profile(team_id: int, kind: str, payload: ProfileTestIn, user=Depe
     _team_or_404(team_id)
     _require_team_admin_or_owner(user, team_id)
     k = _team_kind(kind)
-    base, model, key = _resolve_team_test_values(team_id, k, payload)
-    if k == profiles.KIND_EMBEDDING:
-        ok, message = llm.test_embedding(base, key, model, timeout=20.0)
-    elif k == profiles.KIND_RERANK:
-        ok, message = rerank.test_rerank(base, key, model, timeout=15.0)
+    if k == profiles.KIND_OCR:
+        engine, model_id, base, model, key = _resolve_team_ocr_test_values(team_id, payload)
+        ok, message = ocr.test_ocr(engine, model_id, base, key, model)
     else:
-        if not model:
-            return {"ok": False, "message": "请先填写模型名称"}
-        ok, message = llm.test_connection(base, key, model, timeout=20.0)
+        base, model, key = _resolve_team_test_values(team_id, k, payload)
+        if k == profiles.KIND_EMBEDDING:
+            ok, message = llm.test_embedding(base, key, model, timeout=20.0)
+        elif k == profiles.KIND_RERANK:
+            ok, message = rerank.test_rerank(base, key, model, timeout=15.0)
+        else:
+            if not model:
+                return {"ok": False, "message": "请先填写模型名称"}
+            ok, message = llm.test_connection(base, key, model, timeout=20.0)
     auth.audit(user["id"], _channel(), "profile_test", f"team={team_id} {k} ok={ok}", team_id=team_id)
     return {"ok": ok, "message": message}
 

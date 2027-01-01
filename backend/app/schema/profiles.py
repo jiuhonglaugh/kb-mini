@@ -1,4 +1,4 @@
-"""向量化、问答与重排序接口注册表 建表 DDL 片段。"""
+"""向量化、问答、重排序与 OCR 接口注册表 建表 DDL 片段。"""
 from __future__ import annotations
 
 DDL_PROFILES = """
@@ -60,4 +60,29 @@ CREATE TABLE IF NOT EXISTS rerank_profiles (
 CREATE INDEX IF NOT EXISTS idx_rp_user ON rerank_profiles(user_id);
 CREATE INDEX IF NOT EXISTS idx_rp_team ON rerank_profiles(team_id);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_rp_user_name ON rerank_profiles(user_id, name) WHERE scope='user';
-CREATE UNIQUE INDEX IF NOT EXISTS uq_rp_team_name ON rerank_profiles(team_id, name) WHERE scope='team';"""
+CREATE UNIQUE INDEX IF NOT EXISTS uq_rp_team_name ON rerank_profiles(team_id, name) WHERE scope='team';
+
+-- OCR 接口：engine=local 走本地 ONNX 模型（model_id 对应 app/ocr/catalog.py 清单）；
+-- engine=vision 走 OpenAI 兼容的多模态模型（base_url / api_key / model）。
+CREATE TABLE IF NOT EXISTS ocr_profiles (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    scope      TEXT NOT NULL DEFAULT 'user',   -- user | team
+    user_id    INTEGER NOT NULL DEFAULT 0,
+    team_id    INTEGER NOT NULL DEFAULT 0,
+    created_by INTEGER NOT NULL DEFAULT 0,
+    name       TEXT NOT NULL,
+    engine     TEXT NOT NULL DEFAULT 'local',  -- local | vision
+    model_id   TEXT NOT NULL DEFAULT '',       -- 本地模型清单 id（engine=local）
+    base_url   TEXT NOT NULL DEFAULT '',       -- engine=vision
+    api_key    TEXT NOT NULL DEFAULT '',
+    model      TEXT NOT NULL DEFAULT '',       -- engine=vision 的多模态模型名
+    options    TEXT NOT NULL DEFAULT '{}',     -- 本地引擎扩展参数（如 {"threads":3}）
+    enabled    INTEGER NOT NULL DEFAULT 1,
+    timeout    REAL NOT NULL DEFAULT 60.0,
+    is_default INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_op_user ON ocr_profiles(user_id);
+CREATE INDEX IF NOT EXISTS idx_op_team ON ocr_profiles(team_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_op_user_name ON ocr_profiles(user_id, name) WHERE scope='user';
+CREATE UNIQUE INDEX IF NOT EXISTS uq_op_team_name ON ocr_profiles(team_id, name) WHERE scope='team';"""

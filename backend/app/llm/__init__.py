@@ -21,6 +21,7 @@ from .common import (
 )
 from .embedding import test_embedding
 from .models import list_models
+from .vision import test_vision
 
 __all__ = [
     "QA_BACKOFF_BASE",
@@ -33,6 +34,7 @@ __all__ = [
     "list_models",
     "test_connection",
     "test_embedding",
+    "test_vision",
     "time",
     "httpx",
     "settings",
