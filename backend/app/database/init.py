@@ -45,7 +45,9 @@ def init_db() -> None:
             ("char_end", "INTEGER NOT NULL DEFAULT -1"),
             ("page", "INTEGER NOT NULL DEFAULT 0"),
             ("heading_path", "TEXT NOT NULL DEFAULT ''"),
+            ("img_key", "TEXT NOT NULL DEFAULT ''"),
         ])
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_chunk_img ON chunks(doc_id, img_key)")
         # 审计日志：status 成功 / 拒绝（旧记录按成功），以及召回质量指标列（旧记录为默认值 0）
         ensure_columns(conn, "audit_logs", [
             ("status", "TEXT NOT NULL DEFAULT 'success'"),

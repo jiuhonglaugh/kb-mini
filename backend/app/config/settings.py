@@ -53,6 +53,11 @@ class Settings(BaseSettings):
     # 低分兜底阈值：首次召回无命中或最高分低于该值才触发改写；0 表示沿用 recall_low_score
     query_rewrite_low_score: float = 0.0
 
+    # ---- 图片块（docx 内嵌图片 → 独立图片块）----
+    # 检索命中图片子块后，返回前还原整图文字的上限（字符）。整图文字不超过该值时整段返回；
+    # 超过时保留命中的子块原文并说明还有多少内容（避免一张长图把返回撑爆）。
+    img_return_max_chars: int = 2000
+
     # ---- 重排序（可选精排层）----
     # 总开关；只有配置了可用的 rerank 接口才真正生效（无接口时行为与未开启一致）。
     rerank_enabled: bool = True

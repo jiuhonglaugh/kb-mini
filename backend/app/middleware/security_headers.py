@@ -12,7 +12,10 @@ from ..config import settings
 CSP = (
     "default-src 'self'; "
     "script-src 'self'; "
-    "style-src 'self'; "
+    # style-src 必须允许 inline：① CodeMirror 在运行时注入 <style>（基础样式 + 语法高亮主题），
+    # 严禁后编辑器只剩裸文本、无法滚动与高亮（「解析与切块」页）；② Vue 的 :style 内联样式
+    # （进度条宽度、局部间距等）同样需要它。脚本执行仍被 script-src 'self' 严格限制。
+    "style-src 'self' 'unsafe-inline'; "
     "img-src 'self' data: blob:; "
     "font-src 'self' data:; "
     "connect-src 'self'; "

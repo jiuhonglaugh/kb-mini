@@ -120,11 +120,13 @@ def _kb_rerank_override(target_kbs: list[dict]) -> tuple[int | None, int | None,
 # ==================== 自定义切块方法 ====================
 # 文件类型归一化：把文件后缀映射到切块方法支持的类型标签。
 # md 合并 markdown；json 合并 jsonl（同类后缀归一到同一标签）。
-# 前端 ALL_TYPES = txt/md/json/csv/log/docx/pdf/html/xml/yaml
+# 前端 ALL_TYPES = txt/md/json/csv/log/docx/pdf/html/xml/yaml/image
 _SUFFIX_TYPE = {
     ".txt": "txt", ".text": "txt", ".md": "md", ".markdown": "md", ".mdx": "md",
     ".json": "json", ".jsonl": "json", ".csv": "csv", ".log": "log",
     ".docx": "docx", ".doc": "docx", ".pdf": "pdf", ".html": "html",
+    ".png": "image", ".jpg": "image", ".jpeg": "image", ".webp": "image",
+    ".bmp": "image", ".tif": "image", ".tiff": "image",
     ".htm": "html", ".xml": "xml", ".yaml": "yaml", ".yml": "yaml",
 }
 
@@ -144,6 +146,31 @@ def file_type_of(filename: str) -> str:
     if not suffix:
         return ""
     return _SUFFIX_TYPE.get(suffix, suffix.lstrip("."))
+
+
+# 上传接受的文件类型说明（给用户看；前端 filetypes.js 里有同一份文案）
+UPLOAD_SUPPORT_TEXT = (
+    "PDF / DOCX / Markdown / TXT / CSV / JSON / HTML / XML / YAML / LOG / "
+    "图片(PNG、JPG、JPEG、WEBP、BMP、TIF、TIFF)"
+)
+
+
+def validate_upload(filename: str, data: bytes | None = None) -> str:
+    """上传前的文件类型校验：返回失败原因（中文，直接给用户看），空串表示通过。
+
+    - 只收 _SUFFIX_TYPE 登记过的后缀，其余（.doc 以外的 .xls/.pptx/.zip 等）一律拒绝并说明；
+    - .doc 例外：旧版二进制 Word 解析不了。只有文件头是 ZIP 包（PK\\x03\\x04，
+      常见于把 .docx 另存/改名成 .doc）才当 docx 放行，否则提示另存为 .docx。
+    """
+    name = Path(filename or "").name
+    suffix = Path(name).suffix.lower()
+    if not suffix:
+        return f"「{name}」缺少文件扩展名，无法判断类型；支持 {UPLOAD_SUPPORT_TEXT}"
+    if suffix not in _SUFFIX_TYPE:
+        return f"不支持的文件类型 {suffix}；支持 {UPLOAD_SUPPORT_TEXT}"
+    if suffix == ".doc" and (data or b"")[:4] != b"PK\x03\x04":
+        return "不支持旧版 Word（.doc）格式，请用 Word / WPS 另存为 .docx 后再上传"
+    return ""
 
 
 def method_supports(method: dict, ftype: str) -> bool:

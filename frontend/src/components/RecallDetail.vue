@@ -62,8 +62,10 @@
         <div v-if="rankDeltaText" class="rd-delta" :class="deltaClass">{{ rankDeltaText }}</div>
         <div v-if="metaNote" class="rd-meta" :class="meta && meta.applied ? 'ok' : 'warn'">{{ metaNote }}</div>
 
+        <ChunkImage v-if="item.img_key" :doc-id="item.doc_id" :img-key="item.img_key"
+                    :alt="`${item.filename || '文档'} · 第 ${(item.chunk_index ?? 0) + 1} 块（图片块）`" />
         <div class="rd-section-title">
-          <span>召回片段全文</span>
+          <span>{{ item.img_key ? '识别文字（整图已还原）' : '召回片段全文' }}</span>
           <button class="ghost rd-copy" @click="copyContent"><Copy :size="13" /> {{ copied ? '已复制' : '复制片段' }}</button>
         </div>
         <pre class="rd-content">{{ item.content || '（无内容）' }}</pre>
@@ -82,6 +84,7 @@
 import { computed, ref, watch, onMounted, onBeforeUnmount } from 'vue'
 import { X, FileText, Copy, MapPin } from 'lucide-vue-next'
 import { toast } from '../api'
+import ChunkImage from './ChunkImage.vue'
 import { score } from '../utils/format'
 
 const fmt = (v) => score(v, 4)

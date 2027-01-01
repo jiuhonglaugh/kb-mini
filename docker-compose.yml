@@ -26,4 +26,10 @@ services:
       # 备份配置：storage/config/config.json（应用生成，首次启动自动创建）
       BACKUP_CONFIG: /app/data/config/config.json
 
+    # 本地 OCR 想用 NVIDIA GPU 推理时（可选，默认 CPU 即可）：
+    #   1) 宿主机装 NVIDIA Container Toolkit（让 Docker 能透传显卡）；
+    #   2) 取消下一行注释，并让镜像装 onnxruntime-gpu（见 README「本地 OCR 的 GPU 加速」）；
+    #   3) docker compose up -d --force-recreate 重建容器。
+    # gpus: all
+
     restart: unless-stopped

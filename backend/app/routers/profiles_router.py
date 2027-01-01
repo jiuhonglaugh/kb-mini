@@ -1,6 +1,8 @@
 """向量化 / 问答 / 重排 / OCR 接口的注册表路由（增改删查、设默认、测试、拉模型）。"""
 from __future__ import annotations
 
+import json
+
 from fastapi import APIRouter, Depends, HTTPException
 
 from .. import auth, llm, ocr, profiles, rerank
@@ -195,8 +197,9 @@ def rerank_models(payload: ProfileTestIn, user=Depends(auth.current_user)):
 
 
 # ---------- OCR 接口 ----------
-def _resolve_ocr_test_values(user_id: int, payload: ProfileTestIn) -> tuple[str, str, str, str, str]:
-    """解析 OCR 测试参数：(engine, model_id, base_url, model, api_key)。"""
+def _resolve_ocr_test_values(user_id: int, payload: ProfileTestIn) -> tuple[str, str, str, str, str, dict]:
+    """解析 OCR 测试参数：(engine, model_id, base_url, model, api_key, options)。"""
+    opts: dict = {}
     if payload.profile_id:
         row = profiles.get_profile_raw(user_id, profiles.KIND_OCR, payload.profile_id)
         if row is None:
@@ -208,7 +211,12 @@ def _resolve_ocr_test_values(user_id: int, payload: ProfileTestIn) -> tuple[str,
         key = payload.api_key
         if key is None or key == "" or "*" in key:
             key = row["api_key"]
-        return engine, str(model_id).strip(), str(base).strip(), str(model).strip(), str(key)
+        raw = row["options"] if "options" in row.keys() else "{}"
+        try:
+            opts = json.loads(raw or "{}") if isinstance(raw, str) else (raw or {})
+        except Exception:  # noqa: BLE001
+            opts = {}
+        return engine, str(model_id).strip(), str(base).strip(), str(model).strip(), str(key), opts
     engine = str(payload.engine or "local").strip().lower()
     model_id = str(payload.model_id or "").strip()
     base = str(payload.base_url or "").strip()
@@ -217,7 +225,7 @@ def _resolve_ocr_test_values(user_id: int, payload: ProfileTestIn) -> tuple[str,
     if key is None or key == "" or "*" in key:
         dflt = profiles.default_profile(user_id, profiles.KIND_OCR)
         key = dflt["api_key"] if dflt else ""
-    return engine, model_id, base, model, str(key or "")
+    return engine, model_id, base, model, str(key or ""), (payload.options or {})
 
 
 @router.get("/ocr")
@@ -256,8 +264,8 @@ def set_default_ocr(pid: int, user=Depends(auth.current_user)):
 
 @router.post("/ocr/test")
 def test_ocr_profile(payload: ProfileTestIn, user=Depends(auth.current_user)):
-    engine, model_id, base, model, key = _resolve_ocr_test_values(user["id"], payload)
-    ok, message = ocr.test_ocr(engine, model_id, base, key, model)
+    engine, model_id, base, model, key, options = _resolve_ocr_test_values(user["id"], payload)
+    ok, message = ocr.test_ocr(engine, model_id, base, key, model, options=options)
     auth.audit(user["id"], "web", "profile_test", f"ocr ok={ok}")
     return {"ok": ok, "message": message}
 

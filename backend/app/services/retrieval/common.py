@@ -8,6 +8,7 @@ from ...database import get_db
 _SNAPSHOT_FIELDS = (
     "chunk_id", "doc_id", "filename", "kb_name", "chunk_index", "page", "heading_path",
     "score", "recall_score", "rerank_score", "recall_rank", "rerank_rank", "matched_query",
+    "img_key",  # 图片块归组键（审计/评测详情里据此显示原图）
 )
 _SNAPSHOT_MAX_ITEMS = 60
 _SNAPSHOT_MAX_CONTENT = 4000

@@ -141,6 +141,8 @@ def change_password(payload: ChangePasswordIn, user=Depends(auth.current_user)):
     row = auth.get_user_by_id(user["id"])
     if row is None or not auth.verify_password(payload.old_password, row["password_hash"]):
         raise HTTPException(status_code=400, detail="旧密码不正确")
+    if payload.new_password == payload.old_password:
+        raise HTTPException(status_code=400, detail="新密码不能与当前密码相同")
     hashed = auth.hash_password(payload.new_password)
     with get_db() as conn:
         conn.execute("UPDATE users SET password_hash=? WHERE id=?", (hashed, user["id"]))

@@ -11,6 +11,7 @@ SUPPORTED_EXTS = {
     ".txt", ".text", ".md", ".markdown", ".mdx",
     ".csv", ".json", ".jsonl", ".log",
     ".docx", ".pdf", ".html", ".htm", ".xml", ".yaml", ".yml",
+    ".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff",
 }
 SKIP_DIRS = {"__MACOSX", ".git", "node_modules"}
 SKIP_NAMES = {".ds_store", "thumbs.db", "desktop.ini"}

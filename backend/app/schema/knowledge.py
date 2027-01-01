@@ -117,6 +117,7 @@ CREATE TABLE IF NOT EXISTS chunks (
     char_end    INTEGER NOT NULL DEFAULT -1,
     page        INTEGER NOT NULL DEFAULT 0,   -- PDF 页码（0=无）
     heading_path TEXT NOT NULL DEFAULT '',    -- MD 标题路径
+    img_key     TEXT NOT NULL DEFAULT '',    -- 图片块归组键（图片资源名；空=普通文本块）
     created_at  TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_chunk_kb ON chunks(kb_id, user_id);

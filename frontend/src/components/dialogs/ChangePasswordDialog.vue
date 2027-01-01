@@ -8,17 +8,18 @@
         </div>
         <div class="field">
           <label>当前密码</label>
-          <input v-model="oldPwd" type="password" placeholder="输入当前密码" @keyup.enter="doChangePwd" />
+          <input v-model="oldPwd" type="password" autocomplete="current-password" placeholder="输入当前密码" @keyup.enter="doChangePwd" />
         </div>
         <div class="field">
           <label>新密码（至少 6 位）</label>
-          <input v-model="newPwd" type="password" placeholder="输入新密码" />
+          <input v-model="newPwd" type="password" autocomplete="new-password" placeholder="输入新密码" />
         </div>
         <div class="field">
           <label>确认新密码</label>
-          <input v-model="confirmPwd" type="password" placeholder="再次输入新密码" @keyup.enter="doChangePwd" />
+          <input v-model="confirmPwd" type="password" autocomplete="new-password" placeholder="再次输入新密码" @keyup.enter="doChangePwd" />
         </div>
         <div v-if="confirmPwd && newPwd !== confirmPwd" class="pwd-mismatch">两次输入的新密码不一致</div>
+        <div v-else-if="sameAsOld" class="pwd-mismatch">新密码不能与当前密码相同</div>
         <div class="divider"></div>
         <div class="row" style="justify-content:flex-end">
           <button @click="close">取消</button>
@@ -40,8 +41,10 @@ const oldPwd = ref('')
 const newPwd = ref('')
 const confirmPwd = ref('')
 const pwdSaving = ref(false)
+// 浏览器自动填充可能把「当前密码」同时填进新密码框，导致“改了但没变”，这里明确拦住
+const sameAsOld = computed(() => newPwd.value.length > 0 && newPwd.value === oldPwd.value)
 const canSavePwd = computed(() =>
-  oldPwd.value.length > 0 && newPwd.value.length >= 6 && newPwd.value === confirmPwd.value
+  oldPwd.value.length > 0 && newPwd.value.length >= 6 && newPwd.value === confirmPwd.value && !sameAsOld.value
 )
 
 // 每次打开都清空上一次的输入
@@ -56,6 +59,7 @@ function close() {
 async function doChangePwd() {
   if (!canSavePwd.value) {
     if (newPwd.value !== confirmPwd.value) toast('两次输入的新密码不一致', 'error')
+    else if (sameAsOld.value) toast('新密码不能与当前密码相同', 'error')
     return
   }
   pwdSaving.value = true

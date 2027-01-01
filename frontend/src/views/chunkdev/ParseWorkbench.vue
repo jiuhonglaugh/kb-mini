@@ -126,7 +126,7 @@ const { chunks, code, copyText, kbs, lineClass, onParseDocChange,
 .gi-name-input { font-size: 12.5px; font-weight: 600; padding: 2px 6px; border: 1px solid var(--primary); border-radius: 6px; outline: none; background: var(--card-bg, #fff); color: var(--text); width: 120px; }
 .mi-name { font-size: 13px; font-weight: 600; color: var(--text); cursor: text; }
 .mi-name-input { width: 100%; font-size: 13px; font-weight: 600; padding: 4px 7px; border: 1px solid var(--primary); border-radius: 6px; outline: none; background: var(--card-bg, #fff); color: var(--text); box-sizing: border-box; }
-.dev-area { display: grid; grid-template-columns: 3fr 2fr; grid-template-rows: 1fr 1fr; gap: 14px; min-width: 0; min-height: 0; }
+.dev-area { display: grid; grid-template-columns: 3fr 2fr; grid-template-rows: minmax(0, 1.3fr) minmax(0, 0.9fr); gap: 14px; min-width: 0; min-height: 0; }
 .dev-area > .card { display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden; padding: 14px; }
 .code-card { grid-column: 1; grid-row: 1; }
 .console-card { grid-column: 2; grid-row: 1; }
@@ -134,8 +134,9 @@ const { chunks, code, copyText, kbs, lineClass, onParseDocChange,
 .input-card { grid-column: 2; grid-row: 2; overflow-y: auto !important; }
 .cur-tag { background: var(--primary-soft); color: var(--primary); border-radius: 20px; padding: 1px 8px; font-size: 11px; font-weight: 500; }
 .editor-wrap { flex: 1; min-height: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: #fbfcfe; margin-top: 10px; }
-.code-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; color: var(--muted); font-size: 11px; flex-shrink: 0; }
-.code-foot .tip { display: inline-flex; align-items: center; gap: 5px; }
+.code-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 8px; color: var(--muted); font-size: 11px; flex-shrink: 0; }
+.code-foot .line-info { flex-shrink: 0; white-space: nowrap; }
+.code-foot .tip { display: inline-flex; align-items: center; gap: 5px; flex: 1; min-width: 0; }
 .console-box { flex: 1; min-height: 0; background: #1a1f2e; border-radius: 10px; padding: 12px 14px; margin-top: 10px; overflow: auto; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; line-height: 1.65; }
 .console-box.hasError { box-shadow: inset 0 0 0 1px rgba(239,68,68,.5); }
 .console-line { white-space: pre-wrap; word-break: break-all; color: #cbd5e1; }

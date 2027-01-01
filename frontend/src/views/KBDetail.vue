@@ -18,8 +18,8 @@
     <RebuildModal />
     <ZipImportModal ref="zipModalRef" @started="onZipStarted" />
 
-    <input ref="fileInput" type="file" multiple accept=".pdf,.docx,.md,.txt,.text,.csv,.json,.log" @change="onFileChange" hidden />
-    <input ref="updateInput" type="file" accept=".pdf,.docx,.md,.txt,.text,.csv,.json,.log" @change="onUpdatePicked" hidden />
+    <input ref="fileInput" type="file" multiple :accept="uploadAccept" @change="onFileChange" hidden />
+    <input ref="updateInput" type="file" :accept="uploadAccept" @change="onUpdatePicked" hidden />
   </div>
 </template>
 
@@ -27,6 +27,7 @@
 import { ref, provide, onActivated } from 'vue'
 import { useRoute } from 'vue-router'
 import { KB_KEY } from './kbdetail/context'
+import { UPLOAD_ACCEPT } from '../filetypes'
 import { useKbDocs } from './kbdetail/useKbDocs'
 import { useKbPreview } from './kbdetail/useKbPreview'
 import { useKbUpload } from './kbdetail/useKbUpload'
@@ -39,6 +40,8 @@ import ZipImportModal from './kbdetail/ZipImportModal.vue'
 
 const route = useRoute()
 const kbId = route.params.id
+// 上传/更新内容共用同一份可选后缀（与后端校验一致，含图片类型）
+const uploadAccept = UPLOAD_ACCEPT
 
 let previewApi = null
 let rebuildApi = null

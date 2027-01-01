@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from ... import auth, chunkers, chunking, embedding, sandbox_config, token_scope, vectorstore
+from ... import auth, chunkers, chunking, embedding, ocr, sandbox_config, token_scope, vectorstore
 from ...database import get_db
 from ..common import _cfg, _kb_embed_cfg, file_type_of, method_supports
 from ..chunk_methods import get_chunk_method
@@ -12,13 +12,15 @@ from ..parse_methods import get_parse_method
 
 
 def _resolve_and_run_parse(user_id: int, kb: dict, file_path: str, ftype: str,
-                           parse_map_override: dict | None = None) -> tuple[str, list[dict], str, str]:
+                           parse_map_override: dict | None = None,
+                           doc_id: int | None = None) -> tuple[str, list[dict], str, str]:
     """按文件类型选择解析方法并执行，返回 (text, page_spans, used, warning)。
 
     优先级：重建显式 parse_map > 知识库 parse_method_map > 内置解析。
     used 形如 "parse:custom:p_pdf" / "parse:builtin"，记入文档 chunker 字段；
     warning 为回退提示，累入 error/审计。自定义方法经安全沙箱执行；
     任何失败/违规/超时都回退内置解析，不中断入库。
+    doc_id 传给内置解析：docx 内嵌图片要拼成指向本文档图片接口的 Markdown 图片。
     """
     warning = ""
     pm_map = kb.get("parse_method_map") or {}
@@ -64,7 +66,7 @@ def _resolve_and_run_parse(user_id: int, kb: dict, file_path: str, ftype: str,
             else:
                 warning = f"解析方法「{method.get('name')}」不支持 .{ftype or '?'} 类型，已回退内置解析"
 
-    text, page_spans = chunking.parse_document_with_pages(file_path)
+    text, page_spans = chunking.parse_document_with_pages(file_path, doc_id)
     return text, page_spans, "builtin", warning
 
 
@@ -77,14 +79,24 @@ def _index_document(user_id: int, kb_id: int, doc_id: int, file_path: str, kb: d
     filename = Path(file_path).name
     ftype = file_type_of(filename)
     text, page_spans, parse_used, parse_warning = _resolve_and_run_parse(
-        user_id, kb, file_path, ftype, parse_map_override
+        user_id, kb, file_path, ftype, parse_map_override, doc_id=doc_id
     )
+    # 扫描页 / 图片：按默认 OCR 接口识别并回填文本（未配置 OCR 时原样返回）
+    ocr_note = ""
+    try:
+        text, page_spans, ocr_note = ocr.apply_ocr(user_id, kb, file_path, ftype, text, page_spans)
+    except ValueError as e:
+        raise ValueError(str(e)) from e
+    except Exception as e:  # noqa: BLE001
+        ocr_note = f"OCR 未执行：{str(e)[:160]}"
     cs, ov = kb["chunk_size"], kb["chunk_overlap"]
 
     # 决定使用哪个切块方法（按文件类型）：
     #   重建显式 map（按类型） > 重建单值 override > 知识库按类型 map
     #   > 知识库旧单值 > 系统切块器
     method_note = parse_warning
+    if ocr_note:
+        method_note = (method_note + "；" + ocr_note) if method_note else ocr_note
     kb_map = kb.get("chunk_method_map") or {}
     if isinstance(kb_map, str):
         try:
@@ -132,6 +144,15 @@ def _index_document(user_id: int, kb_id: int, doc_id: int, file_path: str, kb: d
         )
     if not detailed:
         raise ValueError("文档无可切分内容")
+    # docx：内嵌图片 → 独立的图片块（图内文字按行切成小块、带图号前缀、img_key 归组），
+    # 正文里的图片占位只留 [图N]。图片不再和正文混在同一块，避免大图把单块撑大。
+    if (ftype or "") in ("docx", "doc"):
+        try:
+            detailed, img_note = ocr.apply_docx_images(user_id, kb, file_path, detailed, chunk_size=cs)
+        except Exception as e:  # noqa: BLE001
+            img_note = f"内嵌图片识别未执行：{str(e)[:120]}"
+        if img_note:
+            method_note = (method_note + "；" + img_note) if method_note else img_note
     # chunker 字段同时记录解析方式与切块方式，便于排查
     used = f"parse:{parse_used}|" + used
     chunks = [d["content"] for d in detailed]
@@ -139,6 +160,7 @@ def _index_document(user_id: int, kb_id: int, doc_id: int, file_path: str, kb: d
         {
             "char_start": d["char_start"], "char_end": d["char_end"],
             "page": d["page"], "heading_path": d["heading_path"],
+            "img_key": d.get("img_key", ""),
         }
         for d in detailed
     ]

@@ -66,6 +66,7 @@ def search(
                 "char_end": data["char_ends"][i],
                 "page": data["pages"][i],
                 "heading_path": data["heading_paths"][i],
+                "img_key": data["img_keys"][i],
             }
         )
     return {"hit": bool(items), "items": items}

@@ -38,6 +38,7 @@ class RetrievedItem(BaseModel):
     recall_rank: int | None = None  # 粗排候选池中的名次（重排前）
     rerank_rank: int | None = None  # 重排后名次（未重排为 null）
     matched_query: str = ""  # 问题改写启用时：召回该片段的改写查询（空=原始问题召回）
+    img_key: str = ""  # 图片块归组键（图片资源名）；空=普通文本块。同图多段共用，返回时已还原整图文字
 
 
 class RetrieveOut(BaseModel):

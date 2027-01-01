@@ -15,6 +15,17 @@ def _inline(s: str) -> str:
         return f"\x00CODE{len(codes)-1}\x00"
 
     s = re.sub(r"`([^`]+)`", _code, s)
+    # 图片 ![alt](url) —— 必须排在链接之前，否则 "![](...)" 里的 "[...](...)" 会被当成链接。
+    # url 只允许 http/https/站内路径，防 javascript: / data: 之类的注入。
+    def _image(m):
+        alt, url = m.group(1), m.group(2).strip()
+        if not re.match(r"^(https?://|/|\./|\.\./)", url):
+            return alt
+        safe_url = html.escape(url, quote=True)
+        safe_alt = html.escape(alt, quote=True)
+        return f'<img class="md-img" src="{safe_url}" alt="{safe_alt}" loading="lazy">'
+
+    s = re.sub(r"!\[([^\]]*)\]\(([^)]+)\)", _image, s)
     # 链接 [text](url) —— url 只允许 http/https/相对路径，防 javascript:
     def _link(m):
         text, url = m.group(1), m.group(2).strip()

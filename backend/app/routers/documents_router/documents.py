@@ -4,13 +4,30 @@ from __future__ import annotations
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 
-from ... import auth, chunking, permissions, services
+from ... import auth, chunking, ocr, permissions, services
+from ...database import get_db
 from ...schemas import ChunkEditIn, OkOut, ReindexIn
 from .common import _content_type, _resolve_doc_file
 
 router = APIRouter()
+
+
+def _ocr_preview(user_id: int, doc: dict, fp, text: str, page_spans: list[dict]):
+    """原文预览 / 纯文本接口：扫描件按默认 OCR 接口补齐文本（识别失败时静默回退文本层）。"""
+    try:
+        with get_db() as conn:
+            kbr = conn.execute(
+                "SELECT * FROM knowledge_bases WHERE id=?", (int(doc.get("kb_id") or 0),)
+            ).fetchone()
+        if kbr is None:
+            return text, page_spans
+        ftype = services.file_type_of(doc.get("filename") or "")
+        text, page_spans, _ = ocr.apply_ocr(user_id, dict(kbr), str(fp), ftype, text, page_spans)
+    except Exception:  # noqa: BLE001
+        pass
+    return text, page_spans
 
 
 @router.get("/documents/{doc_id}")
@@ -71,7 +88,8 @@ def document_source(
         kind = "markdown"
     else:
         kind = "text"
-    text, page_spans = chunking.parse_document_with_pages(str(fp))
+    text, page_spans = chunking.parse_document_with_pages(str(fp), doc_id)
+    text, page_spans = _ocr_preview(user["id"], doc, fp, text, page_spans)
 
     # 按行切分并记录每行的起始字符偏移
     lines = text.split("\n")
@@ -131,6 +149,29 @@ def document_file(doc_id: int, user=Depends(auth.current_user)):
     return FileResponse(
         fp, media_type=_content_type(doc["filename"]),
         headers={"Content-Disposition": "inline", "Cache-Control": "private, no-store"},
+    )
+
+
+@router.get("/documents/{doc_id}/assets/{name}")
+def document_asset(doc_id: int, name: str, user=Depends(auth.current_user)):
+    """docx 内嵌图片原始字节（原文预览里 Markdown 图片指向这里）。
+
+    图片按内容哈希命名，请求时直接从源文档的图片部件里取，不落临时文件；
+    不在该文档图片清单里的名字一律 404。
+    """
+    from ...chunking.docx_media import find_image
+
+    permissions.require_doc_access(user["id"], doc_id, "read")
+    doc = services.get_document(user["id"], doc_id)
+    fp = _resolve_doc_file(doc, user["id"])
+    if fp.suffix.lower() not in (".docx", ".doc"):
+        raise HTTPException(status_code=404, detail="图片不存在")
+    img = find_image(fp, name)
+    if img is None:
+        raise HTTPException(status_code=404, detail="图片不存在")
+    return Response(
+        content=img["blob"], media_type=img["content_type"],
+        headers={"Cache-Control": "private, max-age=3600"},
     )
 
 
@@ -212,5 +253,6 @@ def document_text(doc_id: int, user=Depends(auth.current_user)):
     path = doc.get("file_path")
     if not path:
         raise HTTPException(status_code=400, detail="文档无本地文件")
-    text = chunking.parse_document(path)
+    text, page_spans = chunking.parse_document_with_pages(path, doc_id)
+    text, page_spans = _ocr_preview(user["id"], doc, path, text, page_spans)
     return {"filename": doc["filename"], "text": text[:20000], "truncated": len(text) > 20000}

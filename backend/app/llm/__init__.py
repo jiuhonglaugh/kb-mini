@@ -21,7 +21,7 @@ from .common import (
 )
 from .embedding import test_embedding
 from .models import list_models
-from .vision import test_vision
+from .vision import ocr_image_vision, test_vision
 
 __all__ = [
     "QA_BACKOFF_BASE",
@@ -35,6 +35,7 @@ __all__ = [
     "test_connection",
     "test_embedding",
     "test_vision",
+    "ocr_image_vision",
     "time",
     "httpx",
     "settings",

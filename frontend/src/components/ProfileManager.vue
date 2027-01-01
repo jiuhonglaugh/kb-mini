@@ -15,7 +15,7 @@
     </div>
 
     <div v-else class="pm-grid" :class="{ refreshing }">
-      <div v-for="p in list" :key="p.id" class="pm-card" :class="[cardCls, { default: p.is_default }]">
+      <div v-for="p in list" :key="p.id" class="pm-card" :class="[cardCls, { default: p.is_default, 'is-vision': isOcr && p.engine === 'vision' }]">
         <div class="pm-headrow">
           <div class="pm-icon">{{ icon }}</div>
           <div class="pm-ident">
@@ -96,7 +96,7 @@
             <div class="field full">
               <label>引擎类型</label>
               <div class="engine-seg">
-                <button type="button" :class="{ on: draft.engine === 'local' }" @click="draft.engine = 'local'">💻 本地引擎（离线 · CPU）</button>
+                <button type="button" :class="{ on: draft.engine === 'local' }" @click="draft.engine = 'local'">💻 本地引擎（离线）</button>
                 <button type="button" :class="{ on: draft.engine === 'vision' }" @click="draft.engine = 'vision'">☁ 远程视觉接口</button>
               </div>
             </div>
@@ -193,9 +193,31 @@
                 <button type="button" :class="{ on: draft.options.device === 'gpu' }" @click="draft.options.device = 'gpu'">⚡ GPU（CUDA）</button>
               </div>
               <div class="hint-line" style="margin-top:6px">GPU 需要 NVIDIA 显卡与 CUDA 环境；未检测到可用 GPU 时自动回退 CPU。</div>
+              <div v-if="draft.options.device === 'gpu'" class="ocr-gpu">
+                <span v-if="gpuChecking" class="hint-line">正在检查本机 GPU 环境…</span>
+                <button v-else type="button" class="secondary small" @click="checkGpu(true)">重新检查</button>
+                <span class="hint-line">切到 GPU 时自动体检本机环境；不满足会提示要装什么、怎么配</span>
+              </div>
+            </div>
+            <div v-if="draft.engine === 'local' && draft.options.device === 'gpu' && gpuReport" class="field full">
+              <div class="ocr-gpu-panel" :class="{ ok: gpuReport.ready }">
+                <div class="ocr-gpu-sum">{{ gpuReport.summary }}</div>
+                <div v-for="(d, i) in (gpuReport.details || [])" :key="'d' + i" class="ocr-gpu-detail">{{ d }}</div>
+                <div v-for="(s, i) in (gpuReport.steps || [])" :key="'s' + i" class="ocr-gpu-step">
+                  <div v-if="s.cmd" class="ocr-gpu-tip">{{ s.text }}</div>
+                  <div v-if="s.cmd" class="ocr-gpu-cmd" @click="copyCmd(s.cmd)" title="点击复制">{{ s.cmd }}</div>
+                  <div v-else class="ocr-gpu-tip">{{ s.text }}</div>
+                </div>
+              </div>
             </div>
             <div v-if="draft.engine === 'local' && draft.options.device !== 'gpu'" class="field"><label>CPU 线程数（1~32）</label><input v-model.number="draft.options.threads" type="number" min="1" max="32" /></div>
             <div v-else class="field"><label>超时（秒）</label><input v-model.number="draft.timeout" type="number" min="1" /></div>
+            <template v-if="draft.engine === 'local'">
+              <div class="field"><label>扫描页渲染 DPI（72~400）</label><input v-model.number="draft.options.dpi" type="number" min="72" max="400" /></div>
+              <div class="field"><label>文字置信度下限（0~1）</label><input v-model.number="draft.options.text_score" type="number" min="0" max="1" step="0.05" /></div>
+              <div class="field"><label>小字检测基准（320~2048）</label><input v-model.number="draft.options.det_limit_side" type="number" min="320" max="2048" step="32" /></div>
+              <div class="field"><label class="toggle"><input v-model="draft.options.layout" type="checkbox" /> 还原缩进版面</label></div>
+            </template>
             <div class="field"><label class="toggle"><input v-model="draft.enabled" type="checkbox" /> 启用</label></div>
           </template>
           <template v-else>
@@ -204,7 +226,7 @@
           </template>
           <div class="field full"><label class="toggle"><input v-model="draft.is_default" type="checkbox" /> 设为默认接口</label></div>
           <div v-if="isRerank" class="field full hint-line">支持 OpenAI 风格 /rerank 接口，兼容 Jina、Cohere、SiliconFlow、Xinference、vLLM、TEI 等服务的响应格式；未配置或调用失败时自动回退粗排，不影响检索与问答。</div>
-          <div v-if="isOcr && draft.engine === 'local'" class="field full hint-line">本地引擎离线识别，不联网、无调用费用；CPU 模式适合无独显的 NAS（如 N100），有 NVIDIA 显卡可选 GPU 加速。模型权重按需下载（存 data/models/ocr/），可随时卸载，镜像本身不含模型。</div>
+          <div v-if="isOcr && draft.engine === 'local'" class="field full hint-line">本地引擎离线识别，不联网、无调用费用；CPU 模式适合无独显的 NAS（如 N100），有 NVIDIA 显卡可选 GPU 加速。模型权重按需下载（存 data/models/ocr/），可随时卸载，镜像本身不含模型。可调项：渲染 DPI 只影响扫描版 PDF（默认 200，越高越清晰也越慢）；置信度下限默认 0.5，调高会丢掉模糊的噪点行；小字检测基准默认 736，调大能检出更小的字但更耗 CPU；还原缩进版面用于代码/配置类截图保留层级。新参数在下次入库 / 重建时生效。</div>
           <div v-if="isOcr && draft.engine === 'vision'" class="field full hint-line">远程视觉接口需填写支持图片输入的多模态模型（如 qwen-vl-max、glm-4v、gpt-4o）；图片会发送到该接口，请注意文档隐私。</div>
           <div v-if="fetchMsg" class="field full" :class="fetchOk ? 'ok-text' : 'warn-text-inline'">{{ fetchMsg }}</div>
         </div>
@@ -303,7 +325,7 @@ function emptyDraft() {
     return { name: '', base_url: '', api_key: '', model: '', dimensions: 0, batch_size: 32, timeout: 30, enabled: true, is_default: false, api_key_set: false }
   }
   if (isOcr.value) {
-    return { name: '', engine: 'local', model_id: '', base_url: '', api_key: '', model: '', timeout: 60, enabled: true, is_default: false, api_key_set: false, options: { threads: 3, device: 'cpu' } }
+    return { name: '', engine: 'local', model_id: '', base_url: '', api_key: '', model: '', timeout: 60, enabled: true, is_default: false, api_key_set: false, options: { threads: 3, device: 'cpu', dpi: 200, text_score: 0.5, det_limit_side: 736, layout: true } }
   }
   return { name: '', base_url: '', api_key: '', model: '', timeout: isRerank.value ? 15 : 60, enabled: true, is_default: false, api_key_set: false }
 }
@@ -354,6 +376,7 @@ function openCreate() {
   modelOpen.value = false
   modelActive.value = 0
   fetchMsg.value = ''
+  gpuReport.value = null
   if (isOcr.value) loadCatalog()
   modal.value = true
 }
@@ -365,9 +388,11 @@ function openEdit(p) {
   modelOpen.value = false
   modelActive.value = 0
   fetchMsg.value = ''
+  gpuReport.value = null
   if (isOcr.value) {
-    if (!draft.value.options || typeof draft.value.options !== 'object') draft.value.options = { threads: 3, device: 'cpu' }
-    else draft.value.options = { threads: 3, device: 'cpu', ...draft.value.options }
+    const optDef = { threads: 3, device: 'cpu', dpi: 200, text_score: 0.5, det_limit_side: 736, layout: true }
+    if (!draft.value.options || typeof draft.value.options !== 'object') draft.value.options = { ...optDef }
+    else draft.value.options = { ...optDef, ...draft.value.options }
     if (!draft.value.engine) draft.value.engine = 'local'
     loadCatalog()
   }
@@ -414,7 +439,14 @@ async function saveProfile() {
   try {
     const payload = { ...draft.value }
     delete payload.api_key_set
-    if (isOcr.value) payload.options = { threads: Number(draft.value.options?.threads || 3), device: draft.value.options?.device === 'gpu' ? 'gpu' : 'cpu' }
+    if (isOcr.value) {
+      const o = draft.value.options || {}
+      payload.options = {
+        threads: Number(o.threads || 3), device: o.device === 'gpu' ? 'gpu' : 'cpu',
+        dpi: Number(o.dpi || 200), text_score: Number(o.text_score ?? 0.5),
+        det_limit_side: Number(o.det_limit_side || 736), layout: o.layout !== false,
+      }
+    }
     if (editing.value) await put(`${base.value}/${draft.value.id}`, payload)
     else await post(base.value, payload)
     toast('已保存', 'success')
@@ -470,6 +502,31 @@ async function loadCatalog() {
   syncPoll(loadCatalog)
 }
 function stopPolling() { if (pollTimer) { clearInterval(pollTimer); pollTimer = null } }
+
+// ===== GPU 环境检查（仅 OCR 本地引擎选 GPU 时使用） =====
+const gpuChecking = ref(false)
+const gpuReport = ref(null)
+
+async function checkGpu(force = false) {
+  if (gpuChecking.value) return
+  gpuChecking.value = true
+  try {
+    const url = force ? '/api/ocr/gpu/check?refresh=1' : '/api/ocr/gpu/check'
+    gpuReport.value = await get(url, { silent: true })
+  } catch (e) {
+    toast(e.message || '检查失败', 'error')
+  } finally { gpuChecking.value = false }
+}
+// 切到 GPU 时自动检查：用户不用先跑脚本，只有检查不通过时才按面板提示去处理
+watch([() => draft.value?.options?.device, () => draft.value?.engine, modal], ([dev, eng, open]) => {
+  if (open && isOcr.value && eng === 'local' && dev === 'gpu' && !gpuReport.value && !gpuChecking.value) checkGpu(false)
+})
+async function copyCmd(cmd) {
+  try {
+    await navigator.clipboard.writeText(cmd)
+    toast('已复制命令', 'success')
+  } catch { toast('复制失败，请手动选中复制', 'error') }
+}
 
 function modelName(id) {
   const m = catalogMap.value[id]
@@ -573,7 +630,7 @@ watch([() => props.kind, base], () => {
 .act-btn { font-size: 12.5px; padding: 6px 12px; color: #fff; }
 .act-btn:hover:not(:disabled) { background: rgba(255,255,255,.15); color: #fff; }
 .test-line { margin: 0 20px 16px; padding: 9px 12px; border-radius: 9px; font-size: 12px; display: flex; gap: 8px; align-items: flex-start; }
-.test-line.ok { background: rgba(16,185,129,.3); color: #a7f3d0; }
+.test-line.ok { background: rgba(255,255,255,.22); color: #fff; }
 .test-line.bad { background: rgba(239,68,68,.3); color: #fecaca; }
 .modal-mask { position: fixed; inset: 0; background: rgba(20,26,45,.42); display: flex; align-items: center; justify-content: center; z-index: 3000; padding: 16px; }
 .modal { width: min(620px, 100%); max-height: 88vh; overflow-y: auto; background: #fff; border-radius: 14px; box-shadow: 0 18px 60px rgba(0,0,0,.2); }
@@ -637,8 +694,9 @@ watch([() => props.kind, base], () => {
 .tag.green { background: #e9f9f0; color: var(--ok); }
 .tag.red { background: var(--danger-soft); color: var(--danger); }
 .empty-line { color: var(--muted); font-size: 13px; padding: 20px 0; }
-/* OCR 接口：玫粉渐变，与紫 / 蓝紫 / 青绿区分，且让绿色「已就绪」与白色文字都清晰 */
-.pm-card.is-ocr { background: linear-gradient(140deg, #d985b0, #e39ac0 55%, #eeafd0); }
+/* OCR 接口：本地引擎石墨蓝灰，远程视觉灰藕紫，与紫 / 蓝紫 / 青绿区分 */
+.pm-card.is-ocr { background: linear-gradient(140deg, #5b6b84, #73849e 55%, #8ea0b8); }
+.pm-card.is-ocr.is-vision { background: linear-gradient(140deg, #9a7ab8, #ad8ec9 55%, #c2a8db); }
 .engine-seg { display: inline-flex; gap: 4px; background: var(--line-soft); border-radius: 9px; padding: 3px; flex-wrap: wrap; width: 100%; }
 .engine-seg button { flex: 1; border: none; background: transparent; padding: 7px 10px; font-size: 12.5px; color: var(--muted); border-radius: 7px; cursor: pointer; }
 .engine-seg button:hover { color: var(--text); }
@@ -652,5 +710,15 @@ watch([() => props.kind, base], () => {
 .ocr-dl-meta { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
 .ocr-dl-meta .spacer { flex: 1; }
 .ocr-err { font-size: 12px; color: var(--danger); line-height: 1.5; word-break: break-all; }
+.ocr-gpu { display: flex; align-items: center; gap: 9px; margin-top: 8px; flex-wrap: wrap; }
+.ocr-gpu-panel { border: 1px solid var(--line); border-radius: 11px; padding: 11px 13px; background: var(--line-soft); display: flex; flex-direction: column; gap: 6px; }
+.ocr-gpu-panel.ok { border-color: #bfe6d2; background: #f2fbf6; }
+.ocr-gpu-sum { font-size: 12.5px; font-weight: 600; color: var(--warn); line-height: 1.6; }
+.ocr-gpu-panel.ok .ocr-gpu-sum { color: var(--ok); }
+.ocr-gpu-detail { font-size: 12px; color: var(--muted); line-height: 1.55; }
+.ocr-gpu-step { display: flex; flex-direction: column; gap: 4px; margin-top: 2px; }
+.ocr-gpu-tip { font-size: 12px; color: var(--text); line-height: 1.55; }
+.ocr-gpu-cmd { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; color: var(--text); background: #fff; border: 1px solid var(--line); border-radius: 7px; padding: 7px 9px; word-break: break-all; cursor: pointer; }
+.ocr-gpu-cmd:hover { border-color: var(--primary); color: var(--primary); }
 @media (max-width: 640px) { .modal-body { grid-template-columns: 1fr; } }
 </style>

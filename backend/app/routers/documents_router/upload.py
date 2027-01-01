@@ -74,6 +74,15 @@ def upload_documents_batch(
             payloads.append((f.filename or "untitled", data))
     if not payloads:
         raise HTTPException(status_code=400, detail="文件均为空")
+    # 批量上传先整体校验类型：有不支持的整批拒绝并列出原因，避免部分文件"上传成功却没内容"
+    bad = []
+    for name, data in payloads:
+        reason = services.validate_upload(name, data)
+        if reason:
+            bad.append(f"{name}：{reason}")
+    if bad:
+        shown = "；".join(bad[:3]) + (f"；等共 {len(bad)} 个文件" if len(bad) > 3 else "")
+        raise HTTPException(status_code=400, detail=f"以下文件无法上传：{shown}")
     task = tasks.create_task(user["id"], total_files=len(payloads))
     scheduler.submit(
         "ingest",

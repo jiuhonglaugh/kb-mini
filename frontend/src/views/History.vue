@@ -88,6 +88,7 @@
               <span class="muted">（来源为精排顺序；主分数为归一化精排分，附粗排分对比）</span>
             </div>
             <div v-if="detail.answer" class="answer-box"><div style="white-space:pre-wrap">{{ detail.answer }}</div></div>
+            <CitedImages v-if="detail.answer" :items="detail.items" :answer="detail.answer" class="hist-cited-imgs" />
             <h4 v-if="detail.items && detail.items.length" class="result-head">
               📎 来源（{{ detail.items.length }}）
               <span class="click-hint">点击结果查看片段全文与重排前后分数</span>
@@ -104,6 +105,7 @@
             >
               <div class="row">
                 <b>[{{ i+1 }}] <span v-if="it.kb_name" class="tag kb-tag">{{ it.kb_name }}</span> {{ it.filename }} · 第{{ it.chunk_index+1 }}块</b>
+                <span v-if="it.img_key" class="tag img-tag">🖼 图片块</span>
                 <span class="tag" :title="detail.rerank ? '归一化精排分（排序与低分线口径）' : '召回分（向量 / 融合分）'">
                   {{ detail.rerank ? '精排 ' : '召回 ' }}{{ fmtScore(it.score) }}
                 </span>
@@ -113,6 +115,8 @@
                 <button class="ghost" @click.stop="openDetailItem(it, i)">🧾 片段与分数</button>
                 <button class="ghost" @click.stop="locate(it)">📍 定位原文</button>
               </div>
+              <ChunkImage v-if="it.img_key" :doc-id="it.doc_id" :img-key="it.img_key"
+                          :alt="`${it.filename || '文档'} · 第${(it.chunk_index || 0) + 1}块（图片块）`" />
               <pre>{{ it.content }}</pre>
             </div>
             <div v-if="!detail.items || !detail.items.length" class="empty" style="padding:20px">无来源记录</div>
@@ -150,6 +154,8 @@ import { useRoute } from 'vue-router'
 import { get, del, toast, askConfirm } from '../api'
 import SourcePreview from '../components/SourcePreview.vue'
 import RecallDetail from '../components/RecallDetail.vue'
+import ChunkImage from '../components/ChunkImage.vue'
+import CitedImages from '../components/CitedImages.vue'
 import FeedbackBar from '../components/FeedbackBar.vue'
 import FeedbackMeta from '../components/FeedbackMeta.vue'
 import { score, time as fmtTime } from '../utils/format'
@@ -355,6 +361,7 @@ function locate(it) {
 .del { padding: 3px 9px; font-size: 11px; margin-top: 6px; }
 .tag.green { background: #e9f9f0; color: var(--ok); }
 .kb-tag { background: #f0eaff; color: #7048c8; }
+.img-tag { background: #e8f4ff; color: #1d6fb8; }
 .hist-row .tag.rr { font-size: 10px; padding: 1px 6px; border-radius: 9px; }
 .tag.rr { background: #e0f5f0; color: #0e7a5f; }
 .score-recall { background: #f2f3f8; color: #5b6478; }
@@ -365,6 +372,7 @@ function locate(it) {
 .pager-mini button { padding: 5px 12px; font-size: 12px; }
 
 .detail-query { padding: 12px 14px; background: var(--line-soft); border-radius: 9px; margin-bottom: 12px; font-size: 14px; }
+.hist-cited-imgs { margin: -4px 0 14px; }
 .answer-box { margin-bottom: 12px; padding: 14px; background: linear-gradient(135deg,#f5f7ff,#faf5ff); border: 1px solid var(--line); border-radius: 12px; }
 .result-head { font-size: 14px; margin-bottom: 4px; }
 .result { padding: 10px 0; border-bottom: 1px solid var(--line-soft); }

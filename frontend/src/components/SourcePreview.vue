@@ -224,6 +224,12 @@ watch(() => props.focus, (f) => {
 .md-body :deep(th), .md-body :deep(td) { border: 1px solid var(--line); padding: 6px 10px; }
 .md-body :deep(blockquote) { border-left: 3px solid var(--primary-2); padding-left: 12px; color: var(--muted); margin: 10px 0; }
 .md-body :deep(a) { color: var(--primary); }
+/* docx 内嵌图片（后端解析出的 Markdown 图片）：按预览区宽度自适应 */
+.md-body :deep(img.md-img), .md-body :deep(img) {
+  display: block; max-width: 100%; height: auto; margin: 10px 0;
+  border: 1px solid var(--line); border-radius: 8px; background: #fff;
+  box-shadow: 0 2px 10px rgba(30, 40, 80, .06);
+}
 .pager-row { display: flex; align-items: center; justify-content: center; gap: 14px; margin-top: 12px; }
 
 .snapshot-box { border: 1px solid #fde3a7; background: #fffbf2; border-radius: 10px; padding: 12px 14px; }

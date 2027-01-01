@@ -30,12 +30,13 @@ def insert_chunks(
         m = metas[idx] if idx < len(metas) else {}
         conn.execute(
             """INSERT INTO chunks(user_id, kb_id, doc_id, chunk_index, content, embedding,
-                                  char_start, char_end, page, heading_path)
-               VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                                  char_start, char_end, page, heading_path, img_key)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
             (
                 user_id, kb_id, doc_id, idx, content, vec_to_blob(vec),
                 int(m.get("char_start", -1)), int(m.get("char_end", -1)),
                 int(m.get("page", 0)), str(m.get("heading_path", "") or ""),
+                str(m.get("img_key", "") or ""),
             ),
         )
 
@@ -54,7 +55,7 @@ def load_kb_vectors(
     doc_query 非空时按文件名模糊过滤文档；doc_ids 非空时精确限定文档。
     """
     sql = """SELECT c.id, c.doc_id, c.chunk_index, c.content, c.embedding, d.filename,
-                    c.char_start, c.char_end, c.page, c.heading_path,
+                    c.char_start, c.char_end, c.page, c.heading_path, c.img_key,
                     kb.name AS kb_name, c.kb_id
              FROM chunks c JOIN documents d ON d.id = c.doc_id
              LEFT JOIN knowledge_bases kb ON kb.id = c.kb_id
@@ -93,5 +94,6 @@ def load_kb_vectors(
         "char_ends": [r["char_end"] for r in rows],
         "pages": [r["page"] for r in rows],
         "heading_paths": [r["heading_path"] for r in rows],
+        "img_keys": [r["img_key"] or "" for r in rows],
         "matrix": np.vstack([blob_to_vec(r["embedding"]) for r in rows]),
     }

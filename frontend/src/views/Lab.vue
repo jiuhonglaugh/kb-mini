@@ -163,6 +163,7 @@
           </div>
           <div class="answer-body">
             <div class="answer-rich" v-html="answerHtml"></div>
+            <CitedImages :items="items" :answer="answer" />
           </div>
           <div v-if="qaId" class="answer-foot">
             <FeedbackBar
@@ -209,8 +210,11 @@
                   <b>[{{ (resultPage - 1) * resultPageSize + idx + 1 }}] <span v-if="it.kb_name" class="tag kb-tag">{{ it.kb_name }}</span> {{ it.filename }} · 第{{ it.chunk_index + 1 }}块</b>
                   <span class="tag" :title="rerankApplied ? '精排分（归一化）' + (it.rerank_score != null ? ' · 原始分 ' + it.rerank_score : '') : '召回分（向量 / 融合分）'">{{ it.score }}</span>
                   <span v-if="rerankApplied" class="tag score-recall" title="粗排分（向量 / 融合分）">粗排 {{ it.recall_score }}</span>
+                  <span v-if="it.img_key" class="tag img-tag" title="命中的是文档内嵌图片：检索用图内文字小块，返回已还原整图文字">🖼 图片块</span>
                   <span v-if="rewriteMeta && rewriteMeta.applied" class="tag" :class="it.matched_query ? 'rw-hit' : 'score-recall'" :title="it.matched_query ? '由改写查询召回：' + it.matched_query : '由原始问题召回'">{{ it.matched_query ? '改写命中' : '原文命中' }}</span>
                 </div>
+                <ChunkImage v-if="it.img_key" class="hit-img" :doc-id="it.doc_id" :img-key="it.img_key"
+                            :alt="`${it.filename} · 第${it.chunk_index + 1}块（图片块）`" />
                 <pre class="chunk-text" :class="{ full: expandedItems.has(it.chunk_id) }" @click="toggleItem(it.chunk_id)">{{ it.content || '（无内容）' }}</pre>
                 <div class="result-actions-row">
                   <button class="ghost small" @click.stop="openDetail(it)">🧾 片段与分数</button>
@@ -314,6 +318,8 @@ import { useRouter } from 'vue-router'
 import { get, post, toast } from '../api'
 import SourcePreview from '../components/SourcePreview.vue'
 import RecallDetail from '../components/RecallDetail.vue'
+import ChunkImage from '../components/ChunkImage.vue'
+import CitedImages from '../components/CitedImages.vue'
 import FeedbackBar from '../components/FeedbackBar.vue'
 import ParamsSourceBar from '../components/layout/ParamsSourceBar.vue'
 
@@ -848,6 +854,7 @@ function locate(it) {
 .result-list { flex: 1 0 auto; display: flex; flex-direction: column; gap: 10px; }
 .result { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; padding: 10px 12px; border: 1px solid var(--line-soft); border-radius: 10px; background: #fafbff; }
 .result:has(.chunk-text.full) { flex: 0 0 auto; }
+.result:has(.hit-img) { flex: 0 0 auto; }
 .result-title-row { flex-shrink: 0; flex-wrap: wrap; gap: 6px; font-size: 12.5px; }
 .result-title-row b { font-weight: 600; }
 .chunk-text {
@@ -862,6 +869,7 @@ function locate(it) {
 .chunk-toggle { margin-left: auto; border: none; background: transparent; color: var(--primary); font-size: 11.5px; font-weight: 600; cursor: pointer; padding: 3px 6px; border-radius: 6px; }
 .chunk-toggle:hover { background: var(--primary-soft); }
 .kb-tag { background: #f0eaff; color: #7048c8; }
+.img-tag { background: #e8f4ff; color: #1d6fb8; }
 .rr-meta { margin-bottom: 10px; padding: 8px 11px; border-radius: 9px; font-size: 12px; line-height: 1.55; }
 .rw-meta { margin: 0 0 8px; padding: 8px 10px; border-radius: 9px; font-size: 12px; line-height: 1.55; }
 .rw-meta.ok { background: #f7f2ff; border: 1px solid #d9c9ff; color: #5b3fb5; }

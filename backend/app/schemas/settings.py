@@ -42,3 +42,4 @@ class ProfileTestIn(BaseModel):
     model: str | None = None
     engine: str | None = None
     model_id: str | None = None
+    options: dict | None = None

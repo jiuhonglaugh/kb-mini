@@ -11,6 +11,7 @@ from ...config import settings
 from ...database import get_db
 from ..common import _cfg, _target_kb_rows
 from .common import _recall_snapshot, _record_interaction, recall_metrics
+from .images import expand_image_items
 from .rewrite import generate_variants, resolve_mode as resolve_rewrite_mode, rewrite_code
 from .search import apply_rerank, check_fingerprints, clip_snippet_acl, search_all
 
@@ -197,6 +198,8 @@ def retrieve(
             user_id, items, eff_top_k, rr_row, rr_meta, query, kb_min_score,
             record, channel, kb_id,
         )
+        # 图片块还原：召回/重排在「图内文字子块」上打分，返回前按图拼回整图文字（同图多段去重）
+        items = expand_image_items(user_id, items)
         clip_snippet_acl(items, user_id)
         result = {"hit": bool(items), "items": items}
         fp = group_fps[0] if len(group_fps) == 1 else f"multi:{len(group_fps)}"

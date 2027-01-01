@@ -5,6 +5,7 @@ from __future__ import annotations
 from .common import (
     _SUFFIX_TYPE, _TYPE_ALIAS, _cfg, _embed_cfg, _embed_error, _kb_embed_cfg, _kb_out,
     _kb_rerank_override, _target_kb_rows, file_type_of, infer_kb_id, method_supports, normalize_type,
+    validate_upload,
 )
 
 # chunk_methods（切块方法）
@@ -118,6 +119,7 @@ __all__ = [
     "edit_chunk",
     "eval_case_doc_refs",
     "file_type_of",
+    "validate_upload",
     "find_document_by_name",
     "find_name_conflicts",
     "get_chunk_method",

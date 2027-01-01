@@ -14,6 +14,7 @@
             <span v-if="it.kb_name" class="rh-kb">{{ it.kb_name }}</span>
             <b :title="it.filename">{{ it.filename || '未知文档' }}</b>
             <span v-if="it.relevant" class="rh-tag ok">期望命中</span>
+            <span v-if="it.img_key" class="rh-tag img" title="命中的是文档内嵌图片（检索图内文字小块，返回整图文字）">🖼 图片块</span>
             <span v-if="it.matched_query" class="rh-tag rw" :title="'由改写查询召回：' + it.matched_query">改写命中</span>
           </div>
           <div class="rh-sub">
@@ -53,6 +54,8 @@
         </template>
       </div>
 
+      <ChunkImage v-if="it.img_key" :doc-id="it.doc_id" :img-key="it.img_key"
+                  :alt="`${it.filename || '文档'} · 第${(it.chunk_index ?? 0) + 1}块（图片块）`" />
       <div class="rh-body" @click="toggle(i)">
         <pre class="rh-text">{{ it.content || '（无内容）' }}</pre>
         <button class="rh-toggle" @click.stop="toggle(i)">
@@ -65,6 +68,7 @@
 
 <script setup>
 import { ref, watch } from 'vue'
+import ChunkImage from './ChunkImage.vue'
 
 /**
  * 召回片段列表（统一渲染：审计抽屉、评测「片段对比」共用）
@@ -161,6 +165,7 @@ function onCardClick(it, i) {
 .rh-tag.low { color: #b26b00; background: #fff1d6; }
 .rh-tag.ok { color: #1a8a55; background: #e6f7ee; }
 .rh-tag.rw { color: #7e22ce; background: #f3e8ff; }
+.rh-tag.img { color: #1d6fb8; background: #e8f4ff; }
 .rh-detail {
   flex-shrink: 0; border: 1px solid var(--line); background: #fff; color: var(--text-2);
   font-size: 12px; border-radius: 7px; padding: 3px 9px; cursor: pointer; transition: all .15s;

@@ -10,6 +10,12 @@ from ..schemas import OkOut
 router = APIRouter(prefix="/api/ocr", tags=["ocr"])
 
 
+@router.get("/gpu/check")
+def check_gpu_env(refresh: bool = False, user=Depends(auth.current_user)):
+    """后端自动体检本机 GPU 推理环境（只读探测）；refresh=1 跳过 30 秒缓存强制重查。"""
+    return ocr.probe_gpu(force=refresh)
+
+
 @router.get("/models")
 def list_ocr_models(user=Depends(auth.current_user)):
     """支持的本地 OCR 模型清单 + 每个模型的安装/下载状态与进度。"""

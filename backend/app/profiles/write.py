@@ -10,7 +10,15 @@ from . import common as C
 from .query import get_profile
 
 def _ocr_options(raw) -> str:
-    """OCR 扩展参数归一：CPU 线程数 threads（1~32，默认 3）+ 推理设备 device（cpu / gpu）。"""
+    """OCR 扩展参数归一（本地引擎可调项，越界一律夹到合法区间）。
+
+    - threads：CPU 线程数 1~32，默认 3
+    - device：推理设备 cpu / gpu，默认 cpu
+    - dpi：扫描版 PDF 页面渲染分辨率 72~400，默认 200（越高越清晰也越慢）
+    - text_score：文字行置信度下限 0~1，默认 0.5（低于它的行直接丢弃，减少图上噪点）
+    - det_limit_side：文字检测输入短边基准 320~2048，默认 736（调大后小字更易被检出，但更耗 CPU）
+    - layout：是否按文字框坐标还原缩进版面，默认 true（关掉则退化为纯按行拼接）
+    """
     if isinstance(raw, str):
         try:
             raw = json.loads(raw or "{}")
@@ -26,7 +34,29 @@ def _ocr_options(raw) -> str:
     device = str(raw.get("device") or "cpu").strip().lower()
     if device not in ("cpu", "gpu"):
         device = "cpu"
-    return json.dumps({"threads": threads, "device": device}, ensure_ascii=False)
+    try:
+        dpi = int(raw.get("dpi", 200))
+    except (TypeError, ValueError):
+        dpi = 200
+    dpi = max(72, min(dpi, 400))
+    try:
+        text_score = float(raw.get("text_score", 0.5))
+    except (TypeError, ValueError):
+        text_score = 0.5
+    text_score = round(max(0.0, min(text_score, 1.0)), 2)
+    try:
+        det_limit_side = int(raw.get("det_limit_side", 736))
+    except (TypeError, ValueError):
+        det_limit_side = 736
+    det_limit_side = max(320, min(det_limit_side, 2048))
+    layout = raw.get("layout", True)
+    if isinstance(layout, str):
+        layout = layout.strip().lower() not in ("0", "false", "no", "off", "")
+    layout = bool(layout)
+    return json.dumps({
+        "threads": threads, "device": device, "dpi": dpi, "text_score": text_score,
+        "det_limit_side": det_limit_side, "layout": layout,
+    }, ensure_ascii=False)
 
 
 def _ocr_validate(engine: str, model_id: str, base_url: str, model: str) -> str:

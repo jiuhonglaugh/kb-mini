@@ -1,5 +1,6 @@
 import { ref, computed, reactive, onBeforeUnmount } from 'vue'
 import { get, post, del, put, toast, askConfirm, errorTitle } from '../../api'
+import { uploadRejectReason } from '../../filetypes'
 
 // 知识库详情：库信息 / 库级与文档级权限 / 文档列表与筛选分页 / 勾选与批量操作 / 单文档更新与删除
 export function useKbDocs(kbId, { onDocChanged, isReindexing } = {}) {
@@ -113,6 +114,9 @@ export function useKbDocs(kbId, { onDocChanged, isReindexing } = {}) {
     const d = updateTarget
     updateTarget = null
     if (!f || !d) return
+    // 更新内容也先校验类型：不支持的文件不上传，直接说明原因
+    const bad = await uploadRejectReason(f)
+    if (bad) { toast(`${f.name}（${bad}）`, 'error', '文件类型不支持'); return }
     if (!await askConfirm(
       `用「${f.name}」更新文档「${d.filename}」？\n将替换源文件并重新切块向量化；文档 ID 不变，历史问答的来源定位与评测用例的期望文档继续有效。`,
       '更新文档内容', '开始更新', false,

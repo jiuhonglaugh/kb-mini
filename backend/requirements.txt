@@ -13,3 +13,8 @@ python-docx
 openpyxl
 jieba
 mcp<2
+# 本地 OCR 推理（扫描件 / 图片识别）：onnxruntime CPU 版 + rapidocr 前后处理 + PDF 渲染 + 图片处理
+onnxruntime>=1.20
+rapidocr>=3.10,<4
+pypdfium2>=4.30
+Pillow>=10

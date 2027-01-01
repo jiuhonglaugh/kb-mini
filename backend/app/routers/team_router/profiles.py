@@ -56,8 +56,9 @@ def _resolve_team_test_values(team_id: int, kind: str, payload: ProfileTestIn) -
     return base, model, str(key)
 
 
-def _resolve_team_ocr_test_values(team_id: int, payload: ProfileTestIn) -> tuple[str, str, str, str, str]:
+def _resolve_team_ocr_test_values(team_id: int, payload: ProfileTestIn) -> tuple[str, str, str, str, str, dict]:
     """团队 OCR 接口测试参数：(engine, model_id, base_url, model, api_key)。"""
+    opts: dict = {}
     if payload.profile_id:
         row = profiles.get_profile_raw(team_id, profiles.KIND_OCR, payload.profile_id, scope=profiles.SCOPE_TEAM)
         if row is None:
@@ -69,7 +70,12 @@ def _resolve_team_ocr_test_values(team_id: int, payload: ProfileTestIn) -> tuple
         key = payload.api_key
         if key is None or key == "" or "*" in key:
             key = row["api_key"]
-        return engine, str(model_id).strip(), str(base).strip(), str(model).strip(), str(key)
+        raw = row["options"] if "options" in row.keys() else "{}"
+        try:
+            opts = json.loads(raw or "{}") if isinstance(raw, str) else (raw or {})
+        except Exception:  # noqa: BLE001
+            opts = {}
+        return engine, str(model_id).strip(), str(base).strip(), str(model).strip(), str(key), opts
     engine = str(payload.engine or "local").strip().lower()
     model_id = str(payload.model_id or "").strip()
     base = str(payload.base_url or "").strip()
@@ -78,7 +84,7 @@ def _resolve_team_ocr_test_values(team_id: int, payload: ProfileTestIn) -> tuple
     if key is None or key == "" or "*" in key:
         dflt = profiles.default_profile(team_id, profiles.KIND_OCR, scope=profiles.SCOPE_TEAM)
         key = dflt["api_key"] if dflt else ""
-    return engine, model_id, base, model, str(key or "")
+    return engine, model_id, base, model, str(key or ""), (payload.options or {})
 
 
 @router.get("/teams/{team_id}/profiles/{kind}")
@@ -104,8 +110,8 @@ def test_team_profile(team_id: int, kind: str, payload: ProfileTestIn, user=Depe
     _require_team_admin_or_owner(user, team_id)
     k = _team_kind(kind)
     if k == profiles.KIND_OCR:
-        engine, model_id, base, model, key = _resolve_team_ocr_test_values(team_id, payload)
-        ok, message = ocr.test_ocr(engine, model_id, base, key, model)
+        engine, model_id, base, model, key, options = _resolve_team_ocr_test_values(team_id, payload)
+        ok, message = ocr.test_ocr(engine, model_id, base, key, model, options=options)
     else:
         base, model, key = _resolve_team_test_values(team_id, k, payload)
         if k == profiles.KIND_EMBEDDING:

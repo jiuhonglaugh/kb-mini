@@ -1,5 +1,6 @@
 import { ref, onBeforeUnmount } from 'vue'
 import { get, post, toast, askOptionConfirm, askConfirm } from '../../api'
+import { uploadRejectReason } from '../../filetypes'
 
 // 知识库详情：文件选择 / 拖拽 / 批量上传入库任务轮询与停止
 export function useKbUpload(kbId, { loadDocs, reloadKb }) {
@@ -14,7 +15,24 @@ export function useKbUpload(kbId, { loadDocs, reloadKb }) {
   function triggerFile() { fileInput.value?.click() }
   function onFileChange(e) { addFiles(e.target.files); e.target.value = '' }
   function onDrop(e) { dragging.value = false; addFiles(e.dataTransfer.files) }
-  function addFiles(fileList) { for (const f of fileList) pendingFiles.value.push(f) }
+
+  // 选中/拖入文件时先逐个校验类型：不支持的直接拦下并说明原因，不加入待上传列表
+  async function addFiles(fileList) {
+    const files = [...(fileList || [])]
+    if (!files.length) return
+    const rejected = []
+    const accepted = []
+    for (const f of files) {
+      const reason = await uploadRejectReason(f)
+      if (reason) rejected.push({ name: f.name, reason })
+      else accepted.push(f)
+    }
+    for (const f of accepted) pendingFiles.value.push(f)
+    if (rejected.length) {
+      const shown = rejected.slice(0, 3).map(r => `${r.name}（${r.reason}）`).join('；')
+      toast(shown + (rejected.length > 3 ? ` 等共 ${rejected.length} 个文件` : ''), 'error', '文件类型不支持，已忽略')
+    }
+  }
 
   async function uploadBatch() {
     if (!pendingFiles.value.length) return

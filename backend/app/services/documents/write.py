@@ -11,6 +11,7 @@ from fastapi import HTTPException
 from ... import auth, embedding, permissions, token_scope
 from ...config import UPLOAD_DIR
 from ...database import get_db
+from ..common import validate_upload
 from ..kbs import check_kb_fingerprint, get_kb
 from .indexing import _index_document
 from .query import get_document
@@ -81,6 +82,10 @@ def add_document(
     permissions.require_kb_access(user_id, kb_id, "edit")
     check_kb_fingerprint(user_id, kb_id)
     owner = int(kb["user_id"])  # 团队库的数据归属统一记为库创建者
+    # 不支持的文档类型在这里拦下（旧版 .doc、xlsx、zip 等），不要等入库后才发现没解析出内容
+    bad_type = validate_upload(filename, content_bytes)
+    if bad_type:
+        raise HTTPException(status_code=400, detail=bad_type)
 
     file_hash = hashlib.md5(content_bytes).hexdigest()
     # 同一知识库内按文件名 + 内容 hash 去重（同名文档不允许并存）
@@ -166,6 +171,10 @@ def replace_document_content(
     """
     doc = get_document(user_id, doc_id)
     permissions.require_doc_access(user_id, doc_id, "edit")
+    # 更新内容同样校验类型：传新文件时换了个不支持的后缀也要拦住
+    bad_type = validate_upload(filename or doc["filename"], content_bytes)
+    if bad_type:
+        raise HTTPException(status_code=400, detail=bad_type)
     kb_id = int(doc["kb_id"])
     owner = int(doc["user_id"])
     if str(doc["status"]) not in ("ready", "failed"):

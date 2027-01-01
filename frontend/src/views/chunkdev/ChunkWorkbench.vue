@@ -163,7 +163,7 @@ const { canCommit, chunkCols, chunkOverlap, chunkSize, chunks, code,
 .gi-name-input { font-size: 12.5px; font-weight: 600; padding: 2px 6px; border: 1px solid var(--primary); border-radius: 6px; outline: none; background: var(--card-bg, #fff); color: var(--text); width: 120px; }
 .mi-name { font-size: 13px; font-weight: 600; color: var(--text); cursor: text; }
 .mi-name-input { width: 100%; font-size: 13px; font-weight: 600; padding: 4px 7px; border: 1px solid var(--primary); border-radius: 6px; outline: none; background: var(--card-bg, #fff); color: var(--text); box-sizing: border-box; }
-.dev-area { display: grid; grid-template-columns: 3fr 2fr; grid-template-rows: 1fr 1fr; gap: 14px; min-width: 0; min-height: 0; }
+.dev-area { display: grid; grid-template-columns: 3fr 2fr; grid-template-rows: minmax(0, 1.3fr) minmax(0, 0.9fr); gap: 14px; min-width: 0; min-height: 0; }
 .dev-area > .card { display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden; padding: 14px; }
 .code-card { grid-column: 1; grid-row: 1; }
 .console-card { grid-column: 2; grid-row: 1; }
@@ -171,8 +171,9 @@ const { canCommit, chunkCols, chunkOverlap, chunkSize, chunks, code,
 .input-card { grid-column: 2; grid-row: 2; overflow-y: auto !important; }
 .cur-tag { background: var(--primary-soft); color: var(--primary); border-radius: 20px; padding: 1px 8px; font-size: 11px; font-weight: 500; }
 .editor-wrap { flex: 1; min-height: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: #fbfcfe; margin-top: 10px; }
-.code-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; color: var(--muted); font-size: 11px; flex-shrink: 0; }
-.code-foot .tip { display: inline-flex; align-items: center; gap: 5px; }
+.code-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 8px; color: var(--muted); font-size: 11px; flex-shrink: 0; }
+.code-foot .line-info { flex-shrink: 0; white-space: nowrap; }
+.code-foot .tip { display: inline-flex; align-items: center; gap: 5px; flex: 1; min-width: 0; }
 .code-foot .cstatus { font-weight: 600; }
 .code-foot .cstatus.st-dirty { color: #d08a1e; }
 .code-foot .cstatus.st-saved { color: var(--primary); }

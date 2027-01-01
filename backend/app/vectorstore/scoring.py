@@ -39,16 +39,23 @@ def _keyword_scores(query: str, contents: list[str]) -> np.ndarray:
             df[t] = df.get(t, 0) + 1
     import math
 
+    # BM25 长度归一：k1 控制词频饱和、b 控制长短块惩罚（避免长块/大块仅凭更长就占便宜）
+    k1, b = 1.2, 0.75
+    lens = [len(toks) for toks in doc_tokens]
+    avgdl = (sum(lens) / n) if n else 0.0
     scores = np.zeros(n, dtype=np.float32)
     for i, toks in enumerate(doc_tokens):
         tf: dict[str, int] = {}
         for t in toks:
             tf[t] = tf.get(t, 0) + 1
+        dl = lens[i]
+        norm = k1 * (1 - b + b * (dl / avgdl)) if avgdl > 0 else k1
         for t in q_tokens:
-            if t not in tf:
+            f = tf.get(t)
+            if not f:
                 continue
             idf = math.log(1 + (n - df.get(t, 0) + 0.5) / (df.get(t, 0) + 0.5))
-            scores[i] += idf * (tf[t] / (tf[t] + 0.5))
+            scores[i] += idf * (f * (k1 + 1)) / (f + norm)
     return scores
 
 
