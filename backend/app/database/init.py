@@ -84,6 +84,7 @@ def init_db() -> None:
         conn.execute("CREATE INDEX IF NOT EXISTS idx_audit_status ON audit_logs(status, created_at)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(created_at)")
         _dedup_token_names(conn)
+        ensure_columns(conn, "api_tokens", [("mcp_images", "INTEGER NOT NULL DEFAULT 1")])
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_tokens_user_name ON api_tokens(user_id, name)")
         _migrate_profiles(conn)
         _migrate_team(conn)

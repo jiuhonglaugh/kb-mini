@@ -60,6 +60,7 @@ class ChangePasswordIn(BaseModel):
 class TokenCreateIn(BaseModel):
     name: str = Field(min_length=1, max_length=64)
     doc_ids: list[int] = Field(default_factory=list)  # 授权文档白名单；空=无权访问任何文档
+    mcp_images: bool = True  # MCP retrieve 命中图片块时是否附原图（image content）
 
 
 class TokenOut(BaseModel):
@@ -74,11 +75,17 @@ class TokenOut(BaseModel):
     team_count: int = 0  # 交集后覆盖的团队数
     stale_count: int = 0  # 因人员权限变更而失效的授权文档数
     query_rewrite: str = "off"  # 服务端问题改写档位：off / fallback / always
+    mcp_images: bool = True  # MCP retrieve 命中图片块时是否附原图（image content）
 
 
 class TokenRewriteIn(BaseModel):
     """更新 Token 的问题改写档位。"""
     mode: str = "off"
+
+
+class TokenMcpImagesIn(BaseModel):
+    """更新 Token 的「MCP 返回原图」开关。"""
+    enabled: bool = True
 
 
 class TokenCreatedOut(TokenOut):

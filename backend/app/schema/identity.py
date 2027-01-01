@@ -24,7 +24,8 @@ CREATE TABLE IF NOT EXISTS api_tokens (
     created_at  TEXT NOT NULL DEFAULT (datetime('now')),
     last_used_at TEXT,
     revoked     INTEGER NOT NULL DEFAULT 0,
-    query_rewrite TEXT NOT NULL DEFAULT 'off'   -- 服务端问题改写档位：off / fallback / always
+    query_rewrite TEXT NOT NULL DEFAULT 'off',  -- 服务端问题改写档位：off / fallback / always
+    mcp_images  INTEGER NOT NULL DEFAULT 1      -- MCP retrieve 命中图片块时是否附原图（image content）
 );
 CREATE INDEX IF NOT EXISTS idx_tokens_hash ON api_tokens(token_hash);
 

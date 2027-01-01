@@ -32,6 +32,9 @@
                     <span v-if="t.query_rewrite && t.query_rewrite !== 'off'" class="rw-tag" :title="'服务端问题改写：' + (t.query_rewrite === 'always' ? '总是改写' : '低分兜底')">
                       🧠 {{ t.query_rewrite === 'always' ? '总是改写' : '低分兜底' }}
                     </span>
+                    <span v-if="t.mcp_images === false" class="no-img-tag" title="MCP 检索命中图片块时不附原图，只返回 OCR 文字">
+                      🚫 不附原图
+                    </span>
                   </td>
                   <td>
                     <span class="scope-tag">{{ t.team_count ? `${t.team_count} 团队 · ` : '' }}{{ t.kb_count }} 库 / {{ t.doc_count }} 文档</span>
@@ -95,6 +98,22 @@
                 <option value="fallback">低分兜底：无命中或最高分偏低时才改写重检</option>
                 <option value="always">总是改写：每次检索都生成 1~3 条改写查询</option>
               </select>
+            </div>
+            <div class="img-box">
+              <div class="rw-head">
+                <b>🖼 MCP 返回原图</b>
+                <span class="hint">开启后该 Token 调 retrieve 命中图片块（docx 内嵌截图等）时，原图会作为 image content 一并返回（最多 4 张、长边缩到 1600 并转 JPEG）；不支持看图的客户端建议关闭，避免白占上下文。</span>
+              </div>
+              <label class="switch img-toggle">
+                <input
+                  type="checkbox"
+                  :checked="active.mcp_images !== false"
+                  :disabled="imgSaving"
+                  @change="changeMcpImages($event.target.checked)"
+                />
+                <span class="track"></span>
+                <span class="sw-label">{{ active.mcp_images === false ? '已关闭：只返回 OCR 文字，不附原图' : '已开启：命中图片块时附带原图' }}</span>
+              </label>
             </div>
             <p class="hint">按「团队 → 知识库 → 文档」勾选，最终范围自动与您的有效权限取交集；未勾选任何文档 = 无权访问。</p>
             <div v-if="staleDocs.length" class="stale-banner">
@@ -230,6 +249,7 @@ const createdToken = ref(null)   // 新建成功后暂存的 token（含明文�
 const creating = ref(false)
 const active = ref(null)
 const rwSaving = ref(false)
+const imgSaving = ref(false)
 
 // 三层权限树：[{team_id, team_name, scope_key, expanded, kbs:[{kb_id, kb_name, access_level, allow_download, expanded, docs:[...]}]}]
 const tree = ref([])
@@ -430,6 +450,22 @@ async function changeRewrite(mode) {
   }
 }
 
+async function changeMcpImages(enabled) {
+  if (!active.value || imgSaving.value) return
+  imgSaving.value = true
+  try {
+    const r = await put(`/api/auth/tokens/${active.value.id}/mcp-images`, { enabled: !!enabled })
+    toast(r?.message || '设置已保存', 'success')
+    await load()
+    const fresh = tokens.value.find(x => x.id === active.value.id)
+    if (fresh) active.value = fresh
+  } catch (e) {
+    await load()
+  } finally {
+    imgSaving.value = false
+  }
+}
+
 async function toggle(t) {
   try {
     const r = await post(`/api/auth/tokens/${t.id}/toggle`)
@@ -524,6 +560,9 @@ code { background: var(--line-soft); padding: 2px 6px; border-radius: 5px; font-
 .rw-head b { font-size: 13px; color: var(--text); }
 .rw-head .hint { margin: 0; font-size: 12px; line-height: 1.5; }
 .rw-select { width: 100%; max-width: 100%; }
+.no-img-tag { display: inline-block; margin-left: 6px; background: #f1f5f9; color: #64748b; padding: 2px 6px; border-radius: 6px; font-size: 11px; vertical-align: middle; }
+.img-box { display: flex; flex-direction: column; gap: 7px; background: #f2f9ff; border: 1px solid #cfe6fb; border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; flex-shrink: 0; }
+.img-toggle .sw-label { font-size: 12px; }
 .stale-banner { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-shrink: 0; font-size: 12px; color: #92400e; background: #fffbeb; border: 1px solid #fde68a; border-radius: 8px; padding: 8px 10px; margin-bottom: 10px; line-height: 1.5; }
 .inline-btn { border: 0; background: transparent; color: var(--primary, #4f46e5); font-weight: 600; cursor: pointer; white-space: nowrap; padding: 0; }
 .ops button { margin-left: 6px; }

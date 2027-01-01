@@ -197,7 +197,7 @@ Docker 部署要用 GPU：宿主机装 NVIDIA Container Toolkit，容器加 `--g
 ```
 
 可用工具：`list_knowledge_bases`、`list_documents`、`retrieve`、`get_document`、`get_chunks`、`submit_feedback`。
-`retrieve` 命中图片块（docx 内嵌截图等，`items` 里 `img_key` 非空）时，除检索结果 JSON 外还会把原图作为 MCP image content（base64，单次最多 4 张）附在 content 里，前面有一段说明文本列明每张图对应的文件名、图号与 `img_key`，支持显示图片的客户端（如 dsh）可直接看图回答；非 png/jpeg/webp/gif 或超 4 MB 的图只保留 OCR 文字并在说明里列出。
+`retrieve` 命中图片块（docx 内嵌截图等，`items` 里 `img_key` 非空）时，除检索结果 JSON 外还会把原图作为 MCP image content（base64，单次最多 4 张）附在 content 里，前面有一段说明文本列明每张图对应的文件名、图号与 `img_key`，支持显示图片的客户端（如 dsh）可直接看图回答；长边超过 `MCP_IMAGE_MAX_SIDE`（默认 1600）的图返回前会等比缩到该长边并转 JPEG（质量 `MCP_IMAGE_JPEG_QUALITY`，默认 85），说明文本里注明缩放前后尺寸与体积，设 `MCP_IMAGE_MAX_SIDE=0` 关闭缩放；非 png/jpeg/webp/gif 或超 4 MB 的图只保留 OCR 文字并在说明里列出；每个 API Token 可在 Token 管理里单独关闭「🖼 MCP 返回原图」，关闭后 retrieve 只返回检索结果 JSON（图片块仅 OCR 文字），适合不支持看图的客户端省上下文。
 
 
 Token 开了问题改写时，`retrieve` 会自动改写并合并召回结果（原始问题仍参与，响应里的 `rewrite` / `rewritten_queries` 可看是否生效与改写内容；按需传 `rewrite=false` 可单次关掉，能力强的 Agent 建议保持关闭）。

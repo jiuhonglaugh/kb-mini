@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+import io
 import json
 import re
 
@@ -10,6 +11,7 @@ from mcp.server.fastmcp import Context
 from mcp.types import CallToolResult, ImageContent, TextContent
 
 from .. import auth, feedback_service, services, token_scope
+from ..config import settings
 from .access import mcp
 
 # 图片块原图随 retrieve 结果以 MCP image content（base64）附带：dsh 等客户端会检查 image 块
@@ -23,7 +25,53 @@ _MCP_IMAGE_MIMES = {
 }
 _MCP_MAX_IMAGES = 4
 _MCP_MAX_IMAGE_BYTES = 4 * 1024 * 1024  # 单张原图上限（base64 前）
+# 长边未超限、体积也小于该值的图原样发送，不做重编码（避免无谓损画质）
+_MCP_IMAGE_COMPRESS_MIN_BYTES = 400 * 1024
 _IMG_LABEL_RE = re.compile(r"^\[(图\d+) 图片文字")
+
+
+def _shrink_image(blob: bytes, mime: str) -> tuple[bytes, str, str]:
+    """控制随 retrieve 返回的原图尺寸：长边超过 mcp_image_max_side 时等比缩放并转 JPEG。
+
+    返回 (字节, mime, 变化说明)。GIF（可能是动图）、已足够小或处理失败时原样返回；
+    mcp_image_max_side <= 0 表示不缩放不压缩。
+    """
+    max_side = int(getattr(settings, "mcp_image_max_side", 1600) or 0)
+    quality = int(getattr(settings, "mcp_image_jpeg_quality", 85) or 85)
+    quality = max(60, min(95, quality))
+    if max_side <= 0 or mime == "image/gif":
+        return blob, mime, ""
+    try:
+        from PIL import Image, ImageOps
+
+        im = Image.open(io.BytesIO(blob))
+        im = ImageOps.exif_transpose(im)
+        w, h = im.size
+        if not w or not h:
+            return blob, mime, ""
+        if max(w, h) <= max_side and len(blob) <= _MCP_IMAGE_COMPRESS_MIN_BYTES:
+            return blob, mime, ""
+        if im.mode in ("RGBA", "LA", "P"):
+            im = im.convert("RGBA")
+            bg = Image.new("RGB", im.size, (255, 255, 255))  # 透明底垫白，转 JPEG 不丢内容
+            bg.paste(im, mask=im.split()[-1])
+            im = bg
+        elif im.mode != "RGB":
+            im = im.convert("RGB")
+        new_w, new_h = w, h
+        if max(w, h) > max_side:
+            ratio = max_side / float(max(w, h))
+            new_w, new_h = max(1, int(w * ratio)), max(1, int(h * ratio))
+            im = im.resize((new_w, new_h), Image.LANCZOS)
+        buf = io.BytesIO()
+        im.save(buf, format="JPEG", quality=quality, optimize=True)
+        out = buf.getvalue()
+        if out and (new_w, new_h) == (w, h) and mime == "image/jpeg" and len(out) >= len(blob):
+            return blob, mime, ""  # 没缩放、也没变小，就不折腾
+        note = f"原图 {w}×{h}，已缩至 {new_w}×{new_h}（JPEG），{len(blob) // 1024}KB → {len(out) // 1024}KB"
+        return out, "image/jpeg", note
+    except Exception:  # noqa: BLE001 - 压缩失败按原图发，不影响检索
+        return blob, mime, ""
 
 
 def _user_from_ctx(ctx: Context) -> dict:
@@ -108,7 +156,10 @@ def _attached_images(user_id: int, items: list[dict]) -> tuple[str, list[ImageCo
 
     返回 (说明文本, image 列表)：说明文本列明每张图的顺序 / 文件名 / 图号 / img_key，
     与紧随其后的 image 块一一对应；格式不支持、原图缺失或超限的只列在「未附原图」里。
+    当前 Token 关闭了「MCP 返回原图」时直接不附（不返回说明文本，只留检索结果 JSON）。
     """
+    if not token_scope.current_mcp_images():
+        return "", []
     seen: set[tuple[int, str]] = set()
     images: list[ImageContent] = []
     lines: list[str] = []
@@ -137,11 +188,19 @@ def _attached_images(user_id: int, items: list[dict]) -> tuple[str, list[ImageCo
         if not mime:
             skipped.append(f"{label} {alt}（{img.get('content_type') or '未知格式'} 客户端不支持）")
             continue
+        if not blob:
+            skipped.append(f"{label} {alt}（原图不可用）")
+            continue
+        raw_size = len(blob)
+        blob, mime, shrink_note = _shrink_image(blob, mime)
         if len(blob) > _MCP_MAX_IMAGE_BYTES:
-            skipped.append(f"{label} {alt}（{len(blob) // 1024} KB 超过单张上限）")
+            skipped.append(f"{label} {alt}（{raw_size // 1024} KB 超过单张上限）")
             continue
         images.append(ImageContent(type="image", data=base64.b64encode(blob).decode(), mimeType=mime))
-        lines.append(f"{len(images)}. {label} · {alt} · img_key={key}")
+        line = f"{len(images)}. {label} · {alt} · img_key={key}"
+        if shrink_note:
+            line += f"（{shrink_note}）"
+        lines.append(line)
     if not images and not skipped:
         return "", []
     parts: list[str] = []
@@ -170,7 +229,9 @@ def retrieve(
     返回值：content 里第一块是检索结果 JSON（query / hit / items / interaction_id 等）；
     命中的图片块（items 里 img_key 非空，如 docx 内嵌截图）会把原图作为 image content（base64）附在后面
     （单次最多 4 张，按 items 里的顺序），前面的说明文本列明每张图对应的文件名、图号和 img_key，
-    可以直接看图回答图片里的内容；格式不支持（非 png/jpeg/webp/gif）或超大的图只保留 OCR 文字。
+    可以直接看图回答图片里的内容；长边超过 1600 的图会等比缩到 1600 并转 JPEG 再发（说明里注明缩放），
+    格式不支持（非 png/jpeg/webp/gif）或超大的图只保留 OCR 文字。
+    当前 API Token 若在 Token 管理中关闭了「MCP 返回原图」，则只返回检索结果 JSON（图片块只有 OCR 文字）。
 
     问题改写：若当前 API Token 开启了服务端问题改写（低分兜底 / 总是改写），检索时会自动用已配置的
     问答模型生成 1~3 条检索查询补充召回，原始问题始终参与；返回里的 rewrite / rewritten_queries 可查看

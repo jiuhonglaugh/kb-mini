@@ -16,6 +16,7 @@ from ..schemas import (
     OkOut,
     TokenCreatedOut,
     TokenCreateIn,
+    TokenMcpImagesIn,
     TokenOut,
     TokenPermissionsIn,
     TokenPermissionsOut,
@@ -156,7 +157,7 @@ def list_tokens(user=Depends(auth.current_user)):
     auth.audit(user["id"], "web", "list_tokens")
     with get_db() as conn:
         rows = conn.execute(
-            """SELECT id, name, prefix, created_at, last_used_at, revoked, query_rewrite
+            """SELECT id, name, prefix, created_at, last_used_at, revoked, query_rewrite, mcp_images
                FROM api_tokens WHERE user_id=? ORDER BY id DESC""",
             (user["id"],),
         ).fetchall()
@@ -176,6 +177,7 @@ def list_tokens(user=Depends(auth.current_user)):
                 team_count=summary.get("team_count", 0),
                 stale_count=summary.get("stale_count", 0),
                 query_rewrite=token_scope.normalize_rewrite_mode(r["query_rewrite"]),
+                mcp_images=bool(r["mcp_images"]),
             )
         )
     return result
@@ -203,6 +205,8 @@ def create_token(payload: TokenCreateIn, user=Depends(auth.current_user)):
     token_id = row["id"] if row else 0
     # 写入文档授权（空 = 无权，符合"旧/新 token 默认严格无权"的安全语义）
     token_scope.set_permissions(user["id"], token_id, payload.doc_ids)
+    if token_id and not payload.mcp_images:
+        token_scope.set_mcp_images(user["id"], token_id, False)
     auth.audit(user["id"], "web", "create_token", name)
     summary = token_scope.token_summary(user["id"], token_id) if token_id else {"doc_count": 0, "kb_count": 0}
     return TokenCreatedOut(
@@ -216,6 +220,7 @@ def create_token(payload: TokenCreateIn, user=Depends(auth.current_user)):
         kb_count=summary["kb_count"],
         team_count=summary.get("team_count", 0),
         stale_count=summary.get("stale_count", 0),
+        mcp_images=bool(payload.mcp_images),
         token=token,
     )
 
@@ -250,6 +255,18 @@ def update_token_rewrite(token_id: int, payload: TokenRewriteIn, user=Depends(au
     token_scope.set_rewrite(user["id"], token_id, raw)
     auth.audit(user["id"], "web", "update_token_rewrite", f"token={token_id} rw={raw}")
     return OkOut(message=f"问题改写已设为：{token_scope.REWRITE_MODE_LABELS[raw]}")
+
+
+@router.put("/tokens/{token_id}/mcp-images", response_model=OkOut)
+def update_token_mcp_images(
+    token_id: int, payload: TokenMcpImagesIn, user=Depends(auth.current_user)
+):
+    """更新 Token 的「MCP 返回原图」开关：开启时 retrieve 命中图片块会附原图 image content。"""
+    token_scope.set_mcp_images(user["id"], token_id, payload.enabled)
+    auth.audit(user["id"], "web", "update_token_mcp_images",
+               f"token={token_id} enabled={int(bool(payload.enabled))}")
+    return OkOut(message="已开启：MCP 检索命中图片块时附原图" if payload.enabled
+                         else "已关闭：MCP 检索只返回 OCR 文字，不附原图")
 
 
 @router.get("/tokens/doc-tree")

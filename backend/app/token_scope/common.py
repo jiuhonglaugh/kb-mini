@@ -39,6 +39,7 @@ class TokenScope:
     channel: str = "web"  # 当前请求来源：web / mcp，供 services 层写审计用
     _doc_ids: set[int] | None = field(default=None, repr=False)
     _rewrite: tuple[str, str] | None = field(default=None, repr=False)
+    _mcp_images: bool | None = field(default=None, repr=False)
 
     def doc_ids(self) -> set[int]:
         """该 token 授权的文档 id 集合（一次请求内缓存）。"""
@@ -65,6 +66,17 @@ class TokenScope:
                 mode = normalize_rewrite_mode(row["query_rewrite"])
                 self._rewrite = (mode, str(row["name"] or ""))
         return self._rewrite
+
+    def mcp_images_setting(self) -> bool:
+        """该 token 是否允许 MCP retrieve 命中图片块时附原图（一次请求内缓存，缺省开）。"""
+        if self._mcp_images is None:
+            with get_db() as conn:
+                row = conn.execute(
+                    "SELECT mcp_images FROM api_tokens WHERE id=?",
+                    (self.token_id,),
+                ).fetchone()
+            self._mcp_images = True if row is None else bool(row["mcp_images"])
+        return self._mcp_images
 
 
 _scope: contextvars.ContextVar[TokenScope | None] = contextvars.ContextVar(
@@ -113,6 +125,31 @@ def current_token_rewrite() -> tuple[str, str]:
     if scope is None:
         return "", ""
     return scope.rewrite_setting()
+
+
+def current_mcp_images() -> bool:
+    """当前请求的 Token 是否允许 MCP 附原图；无 token 作用域（网页 / 内部调用）时返回 False。"""
+    scope = _scope.get()
+    if scope is None:
+        return False
+    return scope.mcp_images_setting()
+
+
+def set_mcp_images(user_id: int, token_id: int, enabled: bool) -> None:
+    """更新 Token 的「MCP 返回原图」开关；校验归属并刷新当前作用域缓存。"""
+    from fastapi import HTTPException
+
+    enabled = bool(enabled)
+    with get_db() as conn:
+        cur = conn.execute(
+            "UPDATE api_tokens SET mcp_images=? WHERE id=? AND user_id=?",
+            (1 if enabled else 0, int(token_id), int(user_id)),
+        )
+        if cur.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Token 不存在")
+    scope = _scope.get()
+    if scope is not None and scope.token_id == int(token_id):
+        scope._mcp_images = enabled
 
 
 def set_rewrite(user_id: int, token_id: int, mode: str) -> None:
