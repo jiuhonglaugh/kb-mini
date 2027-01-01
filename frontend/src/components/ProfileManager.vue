@@ -638,7 +638,7 @@ watch([() => props.kind, base], () => {
 .tag.red { background: var(--danger-soft); color: var(--danger); }
 .empty-line { color: var(--muted); font-size: 13px; padding: 20px 0; }
 /* OCR 接口：玫粉渐变，与紫 / 蓝紫 / 青绿区分，且让绿色「已就绪」与白色文字都清晰 */
-.pm-card.is-ocr { background: linear-gradient(140deg, #c94f8a, #dd6aa5 55%, #ef8fbe); }
+.pm-card.is-ocr { background: linear-gradient(140deg, #d985b0, #e39ac0 55%, #eeafd0); }
 .engine-seg { display: inline-flex; gap: 4px; background: var(--line-soft); border-radius: 9px; padding: 3px; flex-wrap: wrap; width: 100%; }
 .engine-seg button { flex: 1; border: none; background: transparent; padding: 7px 10px; font-size: 12.5px; color: var(--muted); border-radius: 7px; cursor: pointer; }
 .engine-seg button:hover { color: var(--text); }
