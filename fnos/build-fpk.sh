@@ -24,7 +24,7 @@ find kb-mini -name ".DS_Store" -delete
 ./fnpack.exe build -d ./kb-mini
 
 # fnpack 固定产出 <appname>.fpk，这里统一改名为带版本号的 <appname>_<version>.fpk
-# （如 cn.kb.mini_1.0.2.fpk）：不同版本不再同名覆盖，提交审核 / 发 Release 时一眼可辨版本。
+# （如 cn.kb.mini_1.0.3.fpk）：不同版本不再同名覆盖，提交审核 / 发 Release 时一眼可辨版本。
 if [ ! -f "${APPNAME}.fpk" ]; then echo "未找到 fnpack 产物 ${APPNAME}.fpk" >&2; exit 1; fi
 FPK="${APPNAME}_${VERSION}.fpk"
 mv -f "${APPNAME}.fpk" "$FPK"

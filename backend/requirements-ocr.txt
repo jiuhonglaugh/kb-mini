@@ -1,0 +1,10 @@
+# 本地 OCR 推理依赖（离线识别扫描件 / 图片文字）：只有完整版（full / latest）镜像会安装。
+#
+# 精简版（slim）镜像只装 requirements.txt，不含下面两个重依赖（解压后约 +270 MB：
+# opencv-python-headless ~172 MB、onnxruntime ~72 MB、rapidocr ~31 MB），但仍保留
+# 「远程视觉接口」OCR 能力（Pillow / pypdfium2 已在 requirements.txt 里）。
+#
+# 裸机 / 本地开发想用本地 OCR 引擎，再补装本文件：
+#   pip install -r requirements.txt -r requirements-ocr.txt
+onnxruntime>=1.20
+rapidocr>=3.10,<4

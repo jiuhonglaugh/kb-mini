@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: '镜像标签（默认 latest）'
+        description: '完整版镜像标签（默认 latest；精简版固定再推一个 slim）'
         required: false
         default: 'latest'
 
@@ -30,19 +30,46 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME || vars.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN || vars.DOCKERHUB_TOKEN }}
 
-      - name: Build and push
+      - name: Compute image tags
+        id: tags
+        run: |
+          TAG="${{ github.event.inputs.tag || 'latest' }}"
+          echo "full=zhujiuhong/kb-mini:${TAG}" >> "$GITHUB_OUTPUT"
+          if [ "$TAG" = "latest" ]; then
+            echo "slim=zhujiuhong/kb-mini:slim" >> "$GITHUB_OUTPUT"
+          else
+            echo "slim=zhujiuhong/kb-mini:slim,zhujiuhong/kb-mini:${TAG}-slim" >> "$GITHUB_OUTPUT"
+          fi
+
+      # 完整版（含本地 OCR 推理）：tag 默认 latest，体积约 600 MB
+      - name: Build and push (full)
         uses: docker/build-push-action@v6
         with:
           context: .
           push: true
           no-cache: true
+          target: full
           build-args: |
             REGISTRY=docker.io/library
-          tags: |
-            zhujiuhong/kb-mini:${{ github.event.inputs.tag || 'latest' }}
+          tags: ${{ steps.tags.outputs.full }}
 
-      - name: Verify frontend bundle in image
+      # 精简版（不含本地 OCR 推理，仅远程视觉 OCR 接口）：tag slim，体积约 330 MB
+      - name: Build and push (slim)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          no-cache: true
+          target: slim
+          build-args: |
+            REGISTRY=docker.io/library
+          tags: ${{ steps.tags.outputs.slim }}
+
+      - name: Verify frontend bundle in images
         run: |
-          docker run --rm --entrypoint sh \
-            zhujiuhong/kb-mini:${{ github.event.inputs.tag || 'latest' }} \
-            -c 'grep -o "index-[A-Za-z0-9_-]*\.js" /app/frontend/dist/index.html'
+          docker images --format '{{.Repository}}:{{.Tag}} {{.Size}}' zhujiuhong/kb-mini
+          for img in "${{ steps.tags.outputs.full }}" "zhujiuhong/kb-mini:slim"; do
+            echo "== $img"
+            docker run --rm --entrypoint sh "$img" \
+              -c 'grep -o "index-[A-Za-z0-9_-]*\.js" /app/frontend/dist/index.html'
+          done

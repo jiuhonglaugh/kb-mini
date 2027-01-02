@@ -4,7 +4,7 @@
     "items": [
       {
         "type": "tips",
-        "helpText": "修改端口或模型接口后会自动重启容器，已有知识库、文档与检索记录全部保留。<br>模型接口留空表示沿用当前值；如需清空某项请到应用内「模型接口」页面操作。<br>网络模式固定为 host 网络（用于记录真实客户端 IP），并固定只监听 IPv4 地址（0.0.0.0）、不监听 IPv6，不随配置修改。来源 IP 固定只取 TCP 直连对端地址（TRUST_PROXY_HEADERS=false、不配置可信反代并关闭服务自带的代理头中间件），不信任客户端自带的 X-Forwarded-For / X-Real-IP 请求头。"
+        "helpText": "修改端口、镜像版本或模型接口后会自动重启容器，已有知识库、文档与检索记录全部保留。<br>模型接口留空表示沿用当前值；如需清空某项请到应用内「模型接口」页面操作。<br>网络模式固定为 host 网络（用于记录真实客户端 IP），并固定只监听 IPv4 地址（0.0.0.0）、不监听 IPv6，不随配置修改。来源 IP 固定只取 TCP 直连对端地址（TRUST_PROXY_HEADERS=false、不配置可信反代并关闭服务自带的代理头中间件），不信任客户端自带的 X-Forwarded-For / X-Real-IP 请求头。"
       },
       {
         "type": "text",
@@ -17,11 +17,23 @@
         ]
       },
       {
+        "type": "radio",
+        "field": "wizard_edition",
+        "label": "镜像版本（完整版 / 精简版）",
+        "initValue": "keep",
+        "helpText": "完整版（zhujiuhong/kb-mini:latest，约 600 MB）含本地 OCR 推理（可离线识别扫描件 / 图片文字）；精简版（zhujiuhong/kb-mini:slim，约 330 MB）不含本地 OCR，只保留远程视觉 OCR 接口。切换后会自动拉取对应镜像并重建容器，知识库数据、账号与模型接口配置全部保留。从完整版切到精简版后，之前保存的「本地引擎」OCR 接口不可用（界面会提示并拒绝再保存本地引擎），改用 🌐 远程视觉接口或切回完整版即可。",
+        "options": [
+          { "label": "保持当前版本（不修改）", "value": "keep" },
+          { "label": "完整版：含本地 OCR 推理，全部功能（zhujiuhong/kb-mini:latest，约 600 MB）", "value": "full" },
+          { "label": "精简版（slim）：不含本地 OCR，仅远程视觉 OCR 接口（zhujiuhong/kb-mini:slim，约 330 MB）", "value": "slim" }
+        ]
+      },
+      {
         "type": "text",
         "field": "wizard_image",
-        "label": "Docker 镜像",
+        "label": "自定义 Docker 镜像（高级，可留空）",
         "initValue": "",
-        "helpText": "留空表示沿用当前镜像；升级时可填新版本号或 latest"
+        "helpText": "留空表示按上面的镜像版本使用官方镜像；只有使用自建镜像 / 指定版本号（如 zhujiuhong/kb-mini:1.2.3）时才填写，填写后优先于镜像版本。"
       },
       {
         "type": "text",

@@ -51,8 +51,8 @@ kb-app/
 │   │   ├── mcp_server/          # MCP 工具定义（security / tools / ...）
 │   │   └── routers/             # REST 路由（按业务域拆分为子包）
 │   ├── data/                    # SQLite 与上传文件（自动生成）
-│   ├── *.env.example / requirements.txt / run.py
-│   ├── *_test.py                # 各功能回归测试（39 个）
+│   ├── *.env.example / requirements.txt / requirements-ocr.txt / run.py
+│   ├── *_test.py                # 各功能回归测试（46 个）
 │   └── docs_gen_test.py         # 文档与代码一致性测试
 ├── docs/                        # 自动生成的参考文档（接口清单 / 审计动作 / 调参规则，勿手改）
 ├── tools/
@@ -79,9 +79,9 @@ python tools/gen_docs.py --check   # 只校验（不一致退出码 1；backend/
 
 ## 获取与安装（Git 仓库 · 飞牛 fpk · Docker 镜像）
 
-- **GitHub 仓库**：<https://github.com/jiuhonglaugh/kb-mini>（私有仓库，需授权）｜**Releases**：<https://github.com/jiuhonglaugh/kb-mini/releases>（最新 `v1.0.2`，资产 `cn.kb.mini_1.0.2.fpk`）｜仓库内安装包：`fnos/cn.kb.mini_1.0.2.fpk`
-- **飞牛 fnOS 安装包**：应用中心 →「手动安装」→ 选 `cn.kb.mini_1.0.2.fpk`，向导里填端口（默认 8010）与模型接口即可
-- **Docker 镜像**：`zhujiuhong/kb-mini:latest`（<https://hub.docker.com/r/zhujiuhong/kb-mini>），推送代码后由 GitHub Actions 自动构建
+- **GitHub 仓库**：<https://github.com/jiuhonglaugh/kb-mini>（私有仓库，需授权）｜**Releases**：<https://github.com/jiuhonglaugh/kb-mini/releases>（最新 `v1.0.3`，资产 `cn.kb.mini_1.0.3.fpk`）｜仓库内安装包：`fnos/cn.kb.mini_1.0.3.fpk`
+- **飞牛 fnOS 安装包**：应用中心 →「手动安装」→ 选 `cn.kb.mini_1.0.3.fpk`，向导里选安装版本（完整版 / 精简版，见下）、填端口（默认 8010）与模型接口即可；装完也能在「应用设置 → 配置 → 镜像版本」随时切换
+- **Docker 镜像**：`zhujiuhong/kb-mini:latest`（完整版，含本地 OCR 推理，约 600 MB）与 `zhujiuhong/kb-mini:slim`（精简版，不含本地 OCR 推理、保留远程视觉 OCR 接口，约 330 MB），<https://hub.docker.com/r/zhujiuhong/kb-mini>，推送代码后由 GitHub Actions 自动构建两个镜像
 - 详细步骤（包信息、安装 / 改配置 / 升级 / 卸载、常见问题、重新打包 fpk）见 [获取与安装指南.md](./获取与安装指南.md)
 
 ## 快速开始
@@ -93,6 +93,8 @@ python tools/gen_docs.py --check   # 只校验（不一致退出码 1；backend/
 ```bash
 cd backend
 python -m pip install -r requirements.txt -i https://mirrors.aliyun.com/pypi/simple/
+# 想用「本地 OCR 引擎」离线识别扫描件 / 图片，再补装（约多 270 MB；只用远程视觉接口可不装）
+python -m pip install -r requirements-ocr.txt -i https://mirrors.aliyun.com/pypi/simple/
 
 # 复制配置并按需修改（尤其是 JWT_SECRET）
 cp .env.example .env
@@ -127,7 +129,7 @@ npm run dev
 
 ## Docker 部署（镜像已发布）
 
-镜像：`zhujiuhong/kb-mini:latest`
+镜像：`zhujiuhong/kb-mini:latest`（完整版，含本地 OCR 推理，约 600 MB）；精简版 `zhujiuhong/kb-mini:slim`（不含本地 OCR 推理、只保留远程视觉 OCR 接口，约 330 MB）：把 `docker-compose.yml` 的 `image:` 或 `docker run` 里的 tag 换成 `slim` 即可，界面里 OCR 接口只剩 ☁ 远程视觉可选。
 
 ```bash
 cd kb-app
@@ -143,6 +145,8 @@ curl -s http://127.0.0.1:8010/api/health
 ## 扫描件与文档内图片（OCR）
 
 在「模型接口」页新增 **🔍 OCR 识别** 接口后启用（不配置则不启用，不影响其它功能）：
+
+> 镜像差异：完整版 `zhujiuhong/kb-mini:latest` 两种引擎都支持；精简版 `zhujiuhong/kb-mini:slim` 不含本地 OCR 推理（rapidocr / onnxruntime / opencv，约省 270 MB），界面里「本地引擎」不可选，只能用 🌐 远程视觉接口。裸机部署默认只装 `requirements.txt`，要用本地引擎需补装 `requirements-ocr.txt`。
 
 - **引擎二选一**：💻 本地引擎（离线，PP-OCR ONNX，模型清单 `ppocrv6-tiny` 约 6 MB / `ppocrv6-small` 约 30 MB / `ppocrv5-mobile` 约 22 MB / `ppocrv5-server` 约 171 MB，在表单里点下载并按 SHA-256 校验落盘到 `data/models/ocr/`，镜像不内置权重）；🌐 远程视觉（OpenAI 兼容多模态模型逐字转写，提示词要求保留代码 / 配置缩进与符号）。
 - 扫描版 PDF：逐页判断，无文本层的页渲染成图识别并回填页码；有文本层的页原样保留。单文档最多识别 50 页，超出跳过并提示。

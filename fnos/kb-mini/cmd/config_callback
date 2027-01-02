@@ -195,6 +195,13 @@ fi
 
 # 仅覆盖用户明确填写的字段；留空沿用当前值
 [ -n "${wizard_port:-}" ] && kv_set PORT "$wizard_port" || true
+# 镜像版本：keep（或未选）保持不变；full / slim 切到对应官方镜像
+# 高级项：自定义 Docker 镜像 wizard_image 填写后优先于镜像版本
+case "${wizard_edition:-keep}" in
+  full) kv_set IMAGE "zhujiuhong/kb-mini:latest" ;;
+  slim) kv_set IMAGE "zhujiuhong/kb-mini:slim" ;;
+  *)    true ;;
+esac
 [ -n "${wizard_image:-}" ] && kv_set IMAGE "$wizard_image" || true
 [ -n "${wizard_embedding_url:-}" ]     && kv_set EMBEDDING_BASE_URL "$wizard_embedding_url" || true
 [ -n "${wizard_embedding_api_key:-}" ] && kv_set EMBEDDING_API_KEY "$wizard_embedding_api_key" || true

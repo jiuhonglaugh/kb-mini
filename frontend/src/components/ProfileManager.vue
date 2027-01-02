@@ -24,7 +24,8 @@
             <div class="pm-badges">
               <span v-if="p.is_default" class="badge default">★ 默认接口</span>
               <span v-if="!isEmb && !p.enabled" class="badge off">已停用</span>
-              <span v-if="isOcr && p.engine === 'local' && p.model_id && !isModelInstalled(p.model_id)" class="badge off">模型未下载</span>
+              <span v-if="isOcr && p.engine === 'local' && !localAvailable" class="badge off">当前镜像不支持本地引擎</span>
+              <span v-else-if="isOcr && p.engine === 'local' && p.model_id && !isModelInstalled(p.model_id)" class="badge off">模型未下载</span>
             </div>
           </div>
           <div v-if="!readonly" class="pm-tools">
@@ -96,8 +97,12 @@
             <div class="field full">
               <label>引擎类型</label>
               <div class="engine-seg">
-                <button type="button" :class="{ on: draft.engine === 'local' }" @click="draft.engine = 'local'">💻 本地引擎（离线）</button>
+                <button type="button" :class="{ on: draft.engine === 'local' }" :disabled="!localAvailable" :title="localAvailable ? '' : localRuntime.reason" @click="draft.engine = 'local'">💻 本地引擎（离线）</button>
                 <button type="button" :class="{ on: draft.engine === 'vision' }" @click="draft.engine = 'vision'">☁ 远程视觉接口</button>
+              </div>
+              <div v-if="!localAvailable" class="hint-line" style="margin-top:6px">
+                当前镜像为精简版（slim），不含本地 OCR 推理组件，仅支持 ☁ 远程视觉接口；需要离线本地识别请换用完整版镜像
+                <code>zhujiuhong/kb-mini:latest</code>。
               </div>
             </div>
             <div v-if="draft.engine === 'local'" class="field full">
@@ -259,6 +264,11 @@ const headTitle = computed(() => `${icon.value} ${isEmb.value ? '向量化接口
 const modelPlaceholder = computed(() => isEmb.value ? '自动探测' : '—')
 const headDesc = computed(() => {
   if (isOcr.value) {
+    if (!localAvailable.value) {
+      return isTeam.value
+        ? '团队共享接口：当前为精简版（slim）镜像，不含本地 OCR 引擎，仅支持远程视觉接口；团队知识库导入扫描件 / 图片时默认使用标记的团队 OCR 接口。'
+        : '当前为精简版（slim）镜像，不含本地 OCR 引擎，仅支持远程视觉接口（图片会发送到所填接口识别）。未配置任何启用的 OCR 接口时，OCR 不生效。'
+    }
     return isTeam.value
       ? '团队共享接口：团队知识库导入扫描件 / 图片时，默认使用标记的团队 OCR 接口。'
       : '扫描件与图片识别默认使用标记的接口：本地引擎离线免费（首次需下载模型），远程视觉接口效果更强。未配置任何启用的 OCR 接口时，OCR 不生效。'
@@ -320,12 +330,16 @@ function pickModel(m) {
   modelOpen.value = false
 }
 
+// 当前镜像是否具备本地 OCR 推理能力：精简版（slim）镜像不含 rapidocr / onnxruntime，仅支持远程视觉接口
+const localRuntime = ref({ available: true, reason: '' })
+const localAvailable = computed(() => localRuntime.value?.available !== false)
+
 function emptyDraft() {
   if (isEmb.value) {
     return { name: '', base_url: '', api_key: '', model: '', dimensions: 0, batch_size: 32, timeout: 30, enabled: true, is_default: false, api_key_set: false }
   }
   if (isOcr.value) {
-    return { name: '', engine: 'local', model_id: '', base_url: '', api_key: '', model: '', timeout: 60, enabled: true, is_default: false, api_key_set: false, options: { threads: 3, device: 'cpu', dpi: 200, text_score: 0.5, det_limit_side: 736, layout: true } }
+    return { name: '', engine: localAvailable.value ? 'local' : 'vision', model_id: '', base_url: '', api_key: '', model: '', timeout: 60, enabled: true, is_default: false, api_key_set: false, options: { threads: 3, device: 'cpu', dpi: 200, text_score: 0.5, det_limit_side: 736, layout: true } }
   }
   return { name: '', base_url: '', api_key: '', model: '', timeout: isRerank.value ? 15 : 60, enabled: true, is_default: false, api_key_set: false }
 }
@@ -393,7 +407,7 @@ function openEdit(p) {
     const optDef = { threads: 3, device: 'cpu', dpi: 200, text_score: 0.5, det_limit_side: 736, layout: true }
     if (!draft.value.options || typeof draft.value.options !== 'object') draft.value.options = { ...optDef }
     else draft.value.options = { ...optDef, ...draft.value.options }
-    if (!draft.value.engine) draft.value.engine = 'local'
+    if (!draft.value.engine) draft.value.engine = localAvailable.value ? 'local' : 'vision'
     loadCatalog()
   }
   modal.value = true
@@ -428,6 +442,9 @@ async function saveProfile() {
   if (!draft.value.name?.trim()) { toast('请填写名称', 'error'); return }
   if (isOcr.value) {
     if (draft.value.engine === 'local') {
+      if (!localAvailable.value) {
+        toast('当前镜像为精简版（slim），不含本地 OCR 组件，请改用远程视觉接口', 'error'); return
+      }
       if (!draft.value.model_id) { toast('请选择本地 OCR 模型', 'error'); return }
     } else if (!draft.value.base_url?.trim() || !draft.value.model?.trim()) {
       toast('远程视觉接口需填写接口地址与模型名称', 'error'); return
@@ -498,6 +515,11 @@ async function loadCatalog() {
   try {
     const r = await get('/api/ocr/models', { silent: true })
     catalog.value = Array.isArray(r) ? r : (r.items || [])
+    if (r && !Array.isArray(r) && r.local_runtime) localRuntime.value = r.local_runtime
+    // 精简版镜像：首次拉清单才知道没有本地引擎，新建弹窗若还停在 local 就自动切到远程视觉
+    if (!localAvailable.value && modal.value && !editing.value && draft.value.engine === 'local') {
+      draft.value.engine = 'vision'
+    }
   } catch { /* 静默：清单拉取失败不阻塞接口编辑 */ }
   syncPoll(loadCatalog)
 }
@@ -700,6 +722,8 @@ watch([() => props.kind, base], () => {
 .engine-seg { display: inline-flex; gap: 4px; background: var(--line-soft); border-radius: 9px; padding: 3px; flex-wrap: wrap; width: 100%; }
 .engine-seg button { flex: 1; border: none; background: transparent; padding: 7px 10px; font-size: 12.5px; color: var(--muted); border-radius: 7px; cursor: pointer; }
 .engine-seg button:hover { color: var(--text); }
+.engine-seg button:disabled { opacity: .45; cursor: not-allowed; }
+.engine-seg button:disabled:hover { color: var(--muted); }
 .engine-seg button.on { background: #fff; color: var(--primary); font-weight: 600; box-shadow: 0 1px 4px rgba(30, 40, 90, .12); }
 .ocr-mbox { border: 1px solid var(--line); border-radius: 11px; padding: 12px 13px; background: var(--line-soft); display: flex; flex-direction: column; gap: 8px; }
 .ocr-mdesc { font-size: 12.5px; color: var(--text); line-height: 1.6; }

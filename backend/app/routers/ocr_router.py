@@ -18,13 +18,22 @@ def check_gpu_env(refresh: bool = False, user=Depends(auth.current_user)):
 
 @router.get("/models")
 def list_ocr_models(user=Depends(auth.current_user)):
-    """支持的本地 OCR 模型清单 + 每个模型的安装/下载状态与进度。"""
-    return {"items": ocr.list_models()}
+    """支持的本地 OCR 模型清单 + 每个模型的安装/下载状态与进度。
+
+    local_runtime 标出当前镜像能否跑本地 OCR 推理（精简版 slim 不含 rapidocr / onnxruntime，
+    available=false、reason 给原因），前端据此禁用本地引擎选项。
+    """
+    return {"items": ocr.list_models(), "local_runtime": ocr.local_runtime()}
 
 
 @router.post("/models/{model_id}/download")
 def download_ocr_model(model_id: str, user=Depends(auth.current_user)):
     """开始下载模型（后台线程，前端轮询 /models 获取进度）。已安装/下载中直接返回当前状态。"""
+    if ocr.get_model(model_id) is None:
+        raise HTTPException(status_code=404, detail="不支持的 OCR 模型")
+    rt = ocr.local_runtime()
+    if not rt.get("available"):
+        raise HTTPException(status_code=409, detail=rt.get("reason") or "当前镜像不含本地 OCR 组件")
     try:
         res = ocr.start_download(model_id)
     except KeyError:

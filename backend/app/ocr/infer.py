@@ -4,6 +4,8 @@
   不随镜像分发；未下载时这里直接返回不可用原因，不触发任何网络请求。
 - 依赖 rapidocr + onnxruntime（CPU 版即可）+ Pillow：延迟导入，缺依赖时给出明确提示，
   不阻断其它功能（远程视觉接口不需要这些依赖的推理部分，但渲染页图仍需 Pillow）。
+  精简版（slim）镜像不装 rapidocr / onnxruntime，这里的本地推理整体不可用，
+  能力探测见 runtime_status()（接口层 /api/ocr/models 的 local_runtime 字段）。
 - 推理全局串行（同一时刻只跑一页），线程数取接口 options.threads（默认 3），
   避免批量入库时把 NAS 的 CPU 吃满、影响正常问答。
 - options.device = gpu 时尝试 CUDAExecutionProvider；当前 onnxruntime 没有可用
@@ -11,6 +13,7 @@
 """
 from __future__ import annotations
 
+import importlib
 import threading
 from pathlib import Path
 
@@ -24,6 +27,10 @@ _MAX_ENGINES = 2  # 最多缓存两个引擎实例，避免多模型把内存吃
 
 _DEFAULT_THREADS = 3
 
+# 本地 OCR 推理所需依赖（模块名, 包名）；slim 镜像只装核心依赖，这里会缺 rapidocr / onnxruntime
+_LOCAL_DEPS = (("numpy", "numpy"), ("onnxruntime", "onnxruntime"),
+               ("rapidocr", "rapidocr"), ("PIL", "Pillow"))
+
 
 class OcrError(RuntimeError):
     """本地 OCR 不可用或识别失败。"""
@@ -31,26 +38,30 @@ class OcrError(RuntimeError):
 
 def runtime_status() -> tuple[bool, str]:
     """检查推理依赖是否齐全（未安装时返回可读原因）。"""
-    try:
-        import numpy  # noqa: F401
-        import onnxruntime  # noqa: F401
-        from rapidocr import RapidOCR  # noqa: F401
-        import PIL  # noqa: F401
-    except Exception as e:  # noqa: BLE001
-        return False, f"本地 OCR 运行环境未就绪（缺少依赖：{e}）"
+    missing: list[str] = []
+    for mod, pkg in _LOCAL_DEPS:
+        try:
+            importlib.import_module(mod)
+        except Exception:  # noqa: BLE001
+            missing.append(pkg)
+    if missing:
+        return False, (
+            f"本地 OCR 运行环境未就绪（缺少依赖：{'、'.join(missing)}）。"
+            "精简版（slim）镜像不含本地 OCR 组件，请改用远程视觉接口，或换用完整版镜像（latest）"
+        )
     return True, ""
 
 
 def check_local_model(model_id: str) -> tuple[bool, str]:
-    """本地接口是否可用：模型存在且已下载 + 推理依赖齐全。"""
+    """本地接口是否可用：推理依赖齐全 + 模型存在且已下载。"""
+    ok, msg = runtime_status()
+    if not ok:
+        return False, msg
     m = get_model(model_id)
     if m is None:
         return False, "本地 OCR 模型不存在"
     if not is_installed(model_id):
         return False, f"本地模型「{m['name']}」尚未下载，请先在模型接口中下载"
-    ok, msg = runtime_status()
-    if not ok:
-        return False, msg
     return True, ""
 
 

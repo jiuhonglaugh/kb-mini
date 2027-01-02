@@ -194,9 +194,19 @@ start_app() {
 require_env
 ensure_dirs
 
+# 安装版本 → 官方镜像 tag：完整版 latest（含本地 OCR 推理）/ 精简版 slim（不含本地 OCR，仅远程视觉 OCR 接口）
+EDITION_IMAGE="zhujiuhong/kb-mini:latest"
+if [ "${wizard_edition:-full}" = "slim" ]; then
+  EDITION_IMAGE="zhujiuhong/kb-mini:slim"
+fi
+# 高级项：自定义 Docker 镜像填写后优先于安装版本
+if [ -n "${wizard_image:-}" ]; then
+  EDITION_IMAGE="$wizard_image"
+fi
+
 # 只在首次安装时写入默认值；重装（保留数据）时不覆盖用户已有配置
 [ -n "$(kv_get PORT)" ] || kv_set PORT "${wizard_port:-8010}"
-[ -n "$(kv_get IMAGE)" ] || kv_set IMAGE "${wizard_image:-zhujiuhong/kb-mini:latest}"
+[ -n "$(kv_get IMAGE)" ] || kv_set IMAGE "$EDITION_IMAGE"
 [ -n "${wizard_embedding_url:-}" ]     && kv_set EMBEDDING_BASE_URL "$wizard_embedding_url" || true
 [ -n "${wizard_embedding_api_key:-}" ] && kv_set EMBEDDING_API_KEY "$wizard_embedding_api_key" || true
 [ -n "${wizard_embedding_model:-}" ]   && kv_set EMBEDDING_MODEL "$wizard_embedding_model" || true

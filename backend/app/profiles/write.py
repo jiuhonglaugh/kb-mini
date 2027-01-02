@@ -67,6 +67,10 @@ def _ocr_validate(engine: str, model_id: str, base_url: str, model: str) -> str:
         from .. import ocr
         if ocr.get_model(model_id) is None:
             return "请选择已支持的本地 OCR 模型"
+        rt = ocr.local_runtime()
+        if not rt.get("available"):
+            # 精简版（slim）镜像不含本地 OCR 推理组件，只允许保存远程视觉接口
+            return rt.get("reason") or "当前镜像不含本地 OCR 组件，请改用远程视觉接口"
         return ""
     if not base_url.strip():
         return "远程视觉接口需填写接口地址"
