@@ -62,6 +62,8 @@ def document_source(
     page: int = 1,
     page_size: int = 0,
     locate_char: int = -1,
+    locate_end: int = -1,
+    locate_text: str = "",
     user=Depends(auth.current_user),
 ):
     """预览用：源文档渲染类型、按行分页的文本/HTML、定位元信息。
@@ -69,9 +71,13 @@ def document_source(
     - kind: pdf | docx | markdown | text
     - page_size<=0 时不分页（返回全文，兼容旧调用）；>0 按行分页
     - locate_char>=0 时自动翻到包含该字符偏移的页（供切块定位）
+    - locate_text：切块正文。入库区间缺失（老切块 char_start=-1）或与正文对不上（文档更新过）时，
+      按正文在全文里重新检索定位；都找不到才返回 locate.start=-1
+    - 返回的 locate={start,end} 是本次实际高亮区间（全文坐标），前端据此换算到当前页
     - markdown 额外返回渲染后的 html（已做 XSS 转义）
     """
     from ... import mdrender
+    from ...chunkers import resolve_locate_span
 
     permissions.require_doc_access(user["id"], doc_id, "read")
     doc = services.get_document(user["id"], doc_id)
@@ -91,6 +97,12 @@ def document_source(
     text, page_spans = chunking.parse_document_with_pages(str(fp), doc_id)
     text, page_spans = _ocr_preview(user["id"], doc, fp, text, page_spans)
 
+    # 定位区间：入库记录可用就直接用，否则按切块正文在全文里重新检索（全文坐标）
+    loc_start, loc_end = -1, -1
+    if locate_char >= 0 or locate_text:
+        loc_start, loc_end = resolve_locate_span(text, locate_char, locate_end, locate_text[:1000])
+    anchor = loc_start if loc_start >= 0 else locate_char
+
     # 按行切分并记录每行的起始字符偏移
     lines = text.split("\n")
     line_offsets: list[int] = []
@@ -104,10 +116,10 @@ def document_source(
         ps = min(max(1, page_size), 1000)
         total_pages = max(1, (total_lines + ps - 1) // ps)
         pg = max(1, min(page, total_pages))
-        # 定位：把目标字符所在行换算成页码
-        if locate_char >= 0:
+        # 定位：把目标字符所在行换算为页码（优先用实际定位到的区间起点）
+        if anchor >= 0:
             for idx, off in enumerate(line_offsets):
-                if off <= locate_char < off + len(lines[idx]) + 1:
+                if off <= anchor < off + len(lines[idx]) + 1:
                     pg = idx // ps + 1
                     break
         lo = (pg - 1) * ps
@@ -133,6 +145,7 @@ def document_source(
         "page_size": page_size,
         "char_start": char_start,  # 本页首字符在全文的偏移
         "total_lines": total_lines,
+        "locate": {"start": loc_start, "end": loc_end},  # 本次实际定位到的区间（全文坐标，-1=没定位到）
     }
     if kind == "markdown":
         result["html"] = mdrender.render_markdown(page_text)

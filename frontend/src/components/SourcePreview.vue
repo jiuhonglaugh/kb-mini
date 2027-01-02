@@ -65,7 +65,7 @@
         <span class="muted">第 {{ source.page }} / {{ source.total_pages }} 页</span>
         <button :disabled="source.page >= source.total_pages" @click="goto(source.page + 1)">下一页 ›</button>
       </div>
-      <p v-if="focus && focus.active && focus.char_start < 0" class="hint">该切块无可定位字符区间，点文档行「重建」后重新入库即可定位。</p>
+      <p v-if="locateFailed" class="hint">未能定位到原文中的对应片段：该切块没有可用的字符位置，且原文里也没检索到它的正文（原文可能已更新）。可在文档行点「重建」后重试。</p>
     </template>
   </div>
 </template>
@@ -107,33 +107,59 @@ const pdfSrc = computed(() => {
   return `${base}#page=${page}`
 })
 
-// 当前页内高亮：把全局字符区间换算到本页文本
+// 当前页内高亮：把全文坐标的定位区间换算到本页文本。
+// 本次实际定位区间优先后端解析结果（source.locate）：入库区间缺失/过期时后端会按片段正文重新检索定位；
+// 后端未给出时回退到调用方传入的 focus 区间。
 const pageCharStart = computed(() => source.value?.char_start ?? 0)
+const locRange = computed(() => {
+  const l = source.value?.locate
+  if (l && l.start >= 0 && l.end > l.start) return { start: l.start, end: l.end }
+  const f = props.focus
+  if (f?.active && f.char_start >= 0 && f.char_end > f.char_start) return { start: f.char_start, end: f.char_end }
+  return null
+})
 const hasHighlight = computed(() =>
-  props.focus?.active && props.focus.char_start >= 0 && props.focus.char_end > props.focus.char_start
-  && props.focus.char_end >= pageCharStart.value
+  props.focus?.active && !!locRange.value && locRange.value.end >= pageCharStart.value
 )
+// 定位失败提示：请求了定位但没能在原文里定到区间（PDF 原版按页渲染时不算失败）
+const locateFailed = computed(() => {
+  const f = props.focus
+  if (!f?.active || !source.value) return false
+  if (kind.value === 'pdf' && f.page) return false
+  return !hasHighlight.value
+})
 const beforeText = computed(() => {
   if (!hasHighlight.value) return ''
-  const s = Math.max(0, props.focus.char_start - pageCharStart.value)
+  const s = Math.max(0, locRange.value.start - pageCharStart.value)
   return source.value.text.slice(0, s)
 })
 const hitText = computed(() => {
   if (!hasHighlight.value) return ''
-  const s = Math.max(0, props.focus.char_start - pageCharStart.value)
-  const e = Math.min(source.value.text.length, props.focus.char_end - pageCharStart.value)
+  const s = Math.max(0, locRange.value.start - pageCharStart.value)
+  const e = Math.min(source.value.text.length, locRange.value.end - pageCharStart.value)
   return source.value.text.slice(s, e)
 })
 const afterText = computed(() => {
   if (!hasHighlight.value) return ''
-  const e = Math.min(source.value.text.length, props.focus.char_end - pageCharStart.value)
+  const e = Math.min(source.value.text.length, locRange.value.end - pageCharStart.value)
   return source.value.text.slice(e)
 })
 
 let loadSeq = 0 // 竞态保护：只保留最后一次加载结果
-const focusChar = () => (props.focus?.active && props.focus.char_start >= 0 ? props.focus.char_start : -1)
+// 定位请求参数：char_start/char_end 是入库时记录的区间，content 兜底按正文重新检索原文位置
+function locateParams() {
+  const f = props.focus
+  const p = {}
+  if (!f?.active) return p
+  if (f.char_start >= 0) {
+    p.locate_char = f.char_start
+    if (f.char_end > f.char_start) p.locate_end = f.char_end
+  }
+  if (f.content) p.locate_text = String(f.content).slice(0, 800)
+  return p
+}
 
-async function load(page = 1, locateChar = -1) {
+async function load(page = 1, locate = false) {
   const seq = ++loadSeq
   loading.value = true
   error.value = ''
@@ -141,12 +167,11 @@ async function load(page = 1, locateChar = -1) {
   failedDoc.value = null
   try {
     const params = { page, page_size: props.pageSize }
-    if (locateChar >= 0) params.locate_char = locateChar
+    if (locate) Object.assign(params, locateParams())
     const data = await get(`/api/documents/${props.doc.id}/source`, { params })
     if (seq !== loadSeq) return  // 已有更新的请求，丢弃本结果
     source.value = data
     viewMode.value = data.kind === 'pdf' && props.focus?.page ? 'render' : 'text'
-    await scrollToFocus()
   } catch (e) {
     if (seq !== loadSeq) return
     if (e?.status === 404 && props.focus?.content) {
@@ -159,20 +184,45 @@ async function load(page = 1, locateChar = -1) {
   } finally {
     if (seq === loadSeq) loading.value = false
   }
+  // 必须等 loading 复位的这次渲染完成后再滚动：loading 期间 .text-view 还没进 DOM，
+  // 原来在 try 里紧接着滚动时 markEl 为空，滚不到高亮处（表现为高亮了但看不到、像没定位到）。
+  if (seq === loadSeq) await scrollToFocus()
 }
 
-function goto(page) { load(page, -1) }
+function goto(page) { load(page, false) }
 
 async function scrollToFocus() {
+  // 等 DOM 更新 + 两帧渲染：<mark> 挂载、字体与布局稳定之后再算位置，避免用旧坐标滚动
   await nextTick()
-  if (markEl.value && typeof markEl.value.scrollIntoView === 'function') {
-    markEl.value.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+  // 极端情况下高亮节点还没渲染出来（如紧接着又有一次重绘），短暂重试几次
+  for (let i = 0; i < 6 && !markEl.value; i++) {
+    await new Promise((r) => setTimeout(r, 60))
+  }
+  const el = markEl.value
+  if (!el || typeof el.scrollIntoView !== 'function') return
+  // 用瞬时跳转（不做平滑动画）：平滑滚动在嵌套滚动容器里容易被后续重绘/布局变化打断，
+  // 表现为「高亮已经出现但停在文档顶部没滚过去」。瞬时跳转结果确定，也符合「点了就到位」的直觉。
+  el.scrollIntoView({ block: 'center', behavior: 'auto' })
+  // 兜底校验：若外层滚动容器（.text-view / .modal）仍有偏移导致高亮不在可视区，手动补滚一次
+  await new Promise((r) => requestAnimationFrame(r))
+  const r = el.getBoundingClientRect()
+  const vh = window.innerHeight
+  const tv = textView.value
+  const box = tv ? tv.getBoundingClientRect() : { top: 0, bottom: vh }
+  const visible = r.bottom > Math.max(box.top, 0) && r.top < Math.min(box.bottom, vh)
+  if (!visible) {
+    if (tv && tv.scrollHeight > tv.clientHeight) {
+      const top = r.top - tv.getBoundingClientRect().top + tv.scrollTop
+      tv.scrollTop = Math.max(0, Math.round(top - tv.clientHeight / 2 + el.offsetHeight / 2))
+    }
+    el.scrollIntoView({ block: 'center', behavior: 'auto' })
   }
 }
 
-// doc 变化：若已有激活定位则按定位字符加载（含组件首次挂载），否则第一页
-watch(() => props.doc?.id, () => load(1, focusChar()), { immediate: true })
-// focus 变化：按定位字符跳到对应页并高亮
+// doc 变化：若已有激活定位则按定位加载（含组件首次挂载），否则第一页
+watch(() => props.doc?.id, () => load(1, true), { immediate: true })
+// focus 变化：按定位区间定位并高亮（没有入库区间时也会带正文去后端重新检索位置）
 watch(() => props.focus, (f) => {
   if (!f?.active) return
   // 文档已不存在（走快照兜底）时，切换片段直接换用对应快照正文
@@ -182,7 +232,7 @@ watch(() => props.focus, (f) => {
   }
   if (!source.value) return
   if (source.value.kind === 'pdf') { viewMode.value = 'render'; return }
-  if (f.char_start >= 0) load(1, f.char_start)
+  load(1, true)
 }, { deep: true })
 </script>
 
@@ -213,12 +263,23 @@ watch(() => props.focus, (f) => {
 .text-view mark { background: #ffe08a; color: #6b4b00; padding: 1px 2px; border-radius: 3px; box-shadow: 0 0 0 2px rgba(255,196,0,.35); animation: flash-hit 1.6s ease 2; }
 @keyframes flash-hit { 0%,100% { background: #ffe08a; } 50% { background: #ffb52e; box-shadow: 0 0 0 5px rgba(255,181,46,.45); } }
 .md-body { font-size: 13.5px; line-height: 1.75; color: var(--text); }
+/* 全局 reset（* { margin:0; padding:0 }）把 p / ul / ol 的间距和缩进都清掉了：
+   ul/ol 没有 padding-left 时，列表符号会画到内容区左侧外面，被 .text-view 的边框裁掉半截。
+   这里为 Markdown 渲染出的块级元素恢复基础排版。 */
+.md-body :deep(p) { margin: 8px 0; }
+.md-body :deep(ul), .md-body :deep(ol) { margin: 8px 0; padding-left: 1.8em; }
+.md-body :deep(li) { margin: 3px 0; }
+.md-body :deep(li > ul), .md-body :deep(li > ol) { margin: 2px 0; }
+.md-body :deep(hr) { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
 .md-body :deep(h1), .md-body :deep(h2), .md-body :deep(h3) { margin: 14px 0 8px; line-height: 1.3; }
 .md-body :deep(h1) { font-size: 22px; }
 .md-body :deep(h2) { font-size: 18px; }
 .md-body :deep(h3) { font-size: 15px; }
+.md-body :deep(h4), .md-body :deep(h5), .md-body :deep(h6) { margin: 12px 0 6px; line-height: 1.35; font-size: 14px; }
+.md-body :deep(h1):first-child, .md-body :deep(h2):first-child, .md-body :deep(h3):first-child,
+.md-body :deep(p):first-child, .md-body :deep(ul):first-child, .md-body :deep(ol):first-child { margin-top: 0; }
 .md-body :deep(code) { background: var(--line-soft); padding: 1px 5px; border-radius: 4px; font-size: 12px; }
-.md-body :deep(pre) { background: #1e2233; color: #e6e9f5; padding: 12px; border-radius: 8px; overflow: auto; }
+.md-body :deep(pre) { background: #1e2233; color: #e6e9f5; padding: 12px; border: 0; border-radius: 8px; overflow: auto; }
 .md-body :deep(pre code) { background: transparent; padding: 0; color: inherit; }
 .md-body :deep(table) { border-collapse: collapse; margin: 10px 0; }
 .md-body :deep(th), .md-body :deep(td) { border: 1px solid var(--line); padding: 6px 10px; }

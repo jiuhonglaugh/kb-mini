@@ -385,7 +385,8 @@ function locate(it) {
 
 .modal-mask { position: fixed; inset: 0; background: rgba(20,22,35,.5); display: flex; align-items: center; justify-content: center; z-index: 60; }
 .modal { background: #fff; border-radius: 14px; padding: 22px; width: min(900px, 94vw); max-height: 90vh; overflow: auto; }
-.preview-modal { padding: 20px; }
+/* 预览弹层：全局 .modal 的 max-width:560px 会把这里卡成窄栏，显式覆盖成宽版 */
+.preview-modal { padding: 20px; width: min(960px, 94vw); max-width: 94vw; }
 .modal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
 @media (max-width: 1100px) { .history-columns { grid-template-columns: 1fr; height: auto; } }
 </style>

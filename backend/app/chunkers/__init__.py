@@ -34,7 +34,10 @@ from .registry import (
     infer_chunker_id,
     list_chunkers,
 )
-from .locate import _detailed_blocks, _locate_blocks, _page_of, _remap_page_spans
+from .locate import (
+    _detailed_blocks, _locate_blocks, _page_of, _remap_page_spans,
+    find_text_span, resolve_locate_span, span_matches_content,
+)
 from .sandbox import _SAFE_BUILTINS, _SAFE_MODULES, run_custom_parse, run_custom_split
 from .parse_sandbox import _parse_worker, run_custom_parse_safe, scan_parse_code
 from .split_api import split, split_detailed, split_detailed_custom
@@ -51,6 +54,9 @@ __all__ = [
     "split",
     "split_detailed",
     "split_detailed_custom",
+    "find_text_span",
+    "resolve_locate_span",
+    "span_matches_content",
     "run_custom_split",
     "run_custom_parse",
     "scan_parse_code",
