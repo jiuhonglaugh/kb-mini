@@ -6,7 +6,14 @@
 from __future__ import annotations
 
 from .catalog import MODELS, get_model, list_public
-from .gpu_env import probe as probe_gpu
+from .gpu_env import activate as activate_gpu_libs, probe as probe_gpu
+from .gpu_install import (
+    cancel_install as gpu_cancel_install,
+    install_status as gpu_install_status,
+    request_uninstall as gpu_uninstall,
+    schedule_restart as restart_service,
+    start_install as gpu_start_install,
+)
 from .ingest import apply_docx_images, apply_ocr
 from .service import test_ocr
 from .store import (
@@ -42,4 +49,6 @@ __all__ = [
     "apply_ocr",
     "apply_docx_images",
     "probe_gpu",
+    "activate_gpu_libs",
+    "gpu_install_status", "gpu_start_install", "gpu_cancel_install", "gpu_uninstall", "restart_service",
 ]

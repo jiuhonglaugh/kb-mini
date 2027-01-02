@@ -159,7 +159,7 @@ curl -s http://127.0.0.1:8010/api/health
 
 ## 本地 OCR 的 GPU 加速（可选）
 
-本地 OCR 默认 CPU 推理（NAS / N100 等无独显设备够用），镜像里**不带** CUDA 相关库——各人环境不同，写死版本反而装不上。有 NVIDIA 显卡想用 GPU 时，在 模型接口 → OCR 识别 → 编辑本地接口 → 推理设备选「GPU（CUDA）」：后端会自动体检本机环境，环境 OK 直接可用；不 OK 时把缺的东西列出来并给出对应命令（如换 `onnxruntime-gpu`、补 CUDA / cuDNN 运行库、Docker 加 `--gpus all` 映射显卡）。
+本地 OCR 默认 CPU 推理（NAS / N100 等无独显设备够用），镜像里**不带** CUDA 相关库——各人环境不同，写死版本反而装不上。有 NVIDIA 显卡想用 GPU 时，在 模型接口 → OCR 识别 → 编辑本地接口 → 推理设备选「GPU（CUDA）」：后端会自动体检本机环境，环境 OK 直接可用；不 OK 时把缺的东西列出来并给出对应命令（如换 `onnxruntime-gpu`、补 CUDA / cuDNN 运行库、Docker 加 `--gpus all` 映射显卡）。能自动解决的情况（显卡与驱动没问题，只是缺 `onnxruntime-gpu` / CUDA 运行库）面板上会直接给出「⚡ 自动安装 GPU 组件」按钮：后台把 `onnxruntime-gpu[cuda,cudnn]` 装到数据目录 `gpu_libs/`（约 1~2 GB，容器重建不丢；自动在腾讯云 / 阿里云 / 清华 / 官方源间逐个尝试，安装中显示已下载大小与速度、可取消），装完点「重启服务并生效」即可；安装失败会显示原因与 pip 输出尾部，下面仍保留手动步骤。
 
 排查用的命令行入口（可选，和界面检查同一份逻辑）：
 
@@ -169,7 +169,7 @@ python gpu_check.py          # 打印体检结论与要执行的命令
 python gpu_check.py --json   # 输出 JSON，便于贴给别人排查
 ```
 
-Docker 部署要用 GPU：宿主机装 NVIDIA Container Toolkit，容器加 `--gpus all`（compose 里给服务加 `gpus: all`），并让镜像装 `onnxruntime-gpu`（连同运行库，镜像会变大）；没映射显卡时界面检查会直接提示。未就绪时选 GPU 会自动回退 CPU，不会导致识别失败。
+Docker 部署要用 GPU：宿主机装 NVIDIA Container Toolkit，容器加 `--gpus all`（compose 里给服务加 `gpus: all`），然后在 OCR 接口里点「⚡ 自动安装 GPU 组件」并重启服务（或自己装 `onnxruntime-gpu` 连同运行库，镜像会变大）；没映射显卡时界面检查会直接提示。未就绪时选 GPU 会自动回退 CPU，不会导致识别失败。
 
 ## Embedding 适配说明
 

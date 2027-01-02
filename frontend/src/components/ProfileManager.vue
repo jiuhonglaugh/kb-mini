@@ -208,11 +208,66 @@
               <div class="ocr-gpu-panel" :class="{ ok: gpuReport.ready }">
                 <div class="ocr-gpu-sum">{{ gpuReport.summary }}</div>
                 <div v-for="(d, i) in (gpuReport.details || [])" :key="'d' + i" class="ocr-gpu-detail">{{ d }}</div>
-                <div v-for="(s, i) in (gpuReport.steps || [])" :key="'s' + i" class="ocr-gpu-step">
-                  <div v-if="s.cmd" class="ocr-gpu-tip">{{ s.text }}</div>
-                  <div v-if="s.cmd" class="ocr-gpu-cmd" @click="copyCmd(s.cmd)" title="点击复制">{{ s.cmd }}</div>
-                  <div v-else class="ocr-gpu-tip">{{ s.text }}</div>
+
+                <!-- 重启生效：刚自动装完 / 刚点了移除，重启后端一次才生效 -->
+                <div v-if="gpuRestarting" class="gpu-auto-progress">
+                  <span class="gpu-spin" aria-hidden="true"></span>
+                  <div class="gpu-auto-body">
+                    <div class="gpu-auto-stage">服务正在重启，等待重新连上…</div>
+                    <div class="gpu-auto-hint">一般几秒到十几秒，页面会自动重新检查 GPU 环境</div>
+                  </div>
                 </div>
+                <div v-else-if="gpuPendingRestart" class="gpu-auto-done">
+                  <div class="gpu-auto-ok">{{ gpuPendingText }}</div>
+                  <div class="gpu-auto-actions">
+                    <button type="button" class="primary small" @click="restartForGpu">重启服务并生效</button>
+                    <span class="gpu-auto-hint">只重启后端程序，知识库、接口配置与数据都不受影响</span>
+                  </div>
+                </div>
+
+                <!-- 自动安装：环境不满足（没驱动 / 驱动太旧 / 容器没映射 GPU）时不给按钮，只留手动步骤 -->
+                <template v-else-if="gpuReport.auto_install && gpuReport.auto_install.possible">
+                  <div v-if="gpuInstalling" class="gpu-auto-progress">
+                    <span class="gpu-spin" aria-hidden="true"></span>
+                    <div class="gpu-auto-body">
+                      <div class="gpu-auto-stage">正在自动安装 GPU 组件…（已用时 {{ gpuElapsed }} 秒）</div>
+                      <div class="gpu-auto-step">{{ gpuInstall.step || '准备中…' }}</div>
+                      <div v-if="gpuProgressText" class="gpu-auto-stat">{{ gpuProgressText }}</div>
+                      <div class="gpu-auto-hint">下载约 1~2 GB，一般要几分钟{{ gpuInstall.mirror ? '（当前源：' + gpuInstall.mirror + '）' : '' }}；卡住可取消重来，也可以关掉弹窗，回来再看进度</div>
+                    </div>
+                    <button type="button" class="secondary small gpu-cancel-btn" :disabled="gpuCancelling" @click="cancelGpuInstall">{{ gpuCancelling ? '正在取消…' : '取消安装' }}</button>
+                  </div>
+                  <div v-else class="gpu-auto">
+                    <div class="gpu-auto-actions">
+                      <button type="button" class="primary small" @click="startGpuInstall">⚡ 自动安装 GPU 组件</button>
+                      <span class="gpu-auto-hint">自动下载 onnxruntime-gpu{{ gpuNeedExtras ? ' 与 CUDA / cuDNN 运行库' : '' }}（约 1~2 GB）装到数据目录，装完重启服务生效；失败会显示原因，再按下面步骤手动安装</span>
+                    </div>
+                    <div v-if="gpuInstall && gpuInstall.state === 'cancelled'" class="gpu-auto-hint">上次自动安装已取消，需要的话可重新点「自动安装 GPU 组件」。</div>
+                    <div v-if="gpuInstall && gpuInstall.state === 'failed'" class="gpu-auto-fail">
+                      <div class="gpu-auto-err">✗ 自动安装失败：{{ gpuInstall.error }}</div>
+                      <div v-if="(gpuInstall.tail || []).length" class="gpu-auto-tail">
+                        <div v-for="(l, i) in gpuInstall.tail" :key="i">{{ l }}</div>
+                      </div>
+                      <div class="gpu-auto-hint">可以点「自动安装 GPU 组件」重试；还是失败就照下面的步骤手动安装（排查时可把上面最后几行输出发出来）</div>
+                    </div>
+                  </div>
+                </template>
+                <div v-else-if="!gpuReport.ready && gpuReport.auto_install && gpuReport.auto_install.reason" class="gpu-auto-hint">
+                  无法自动安装：{{ gpuReport.auto_install.reason }}
+                </div>
+
+                <template v-if="showManualSteps">
+                  <div v-if="!gpuReport.ready && gpuReport.auto_install && gpuReport.auto_install.possible" class="gpu-manual-title">或者手动安装：</div>
+                  <div v-for="(s, i) in (gpuReport.steps || [])" :key="'s' + i" class="ocr-gpu-step">
+                    <div v-if="s.cmd" class="ocr-gpu-tip">{{ s.text }}</div>
+                    <div v-if="s.cmd" class="ocr-gpu-cmd" @click="copyCmd(s.cmd)" title="点击复制">{{ s.cmd }}</div>
+                    <div v-else class="ocr-gpu-tip">{{ s.text }}</div>
+                  </div>
+                </template>
+              </div>
+              <div v-if="gpuAutoInstalled && !gpuInstalling && !gpuRestarting" class="gpu-auto-remove">
+                <span class="hint-line">GPU 组件来自数据目录的自动安装（{{ gpuAutoInfo.size_mb }} MB）</span>
+                <button type="button" class="gpu-remove-btn" @click="removeAutoGpu">移除自动安装的组件</button>
               </div>
             </div>
             <div v-if="draft.engine === 'local' && draft.options.device !== 'gpu'" class="field"><label>CPU 线程数（1~32）</label><input v-model.number="draft.options.threads" type="number" min="1" max="32" /></div>
@@ -312,7 +367,7 @@ function onDocClick(e) {
   if (pickerEl.value && !pickerEl.value.contains(e.target)) modelOpen.value = false
 }
 onMounted(() => document.addEventListener('click', onDocClick))
-onBeforeUnmount(() => { document.removeEventListener('click', onDocClick); stopPolling() })
+onBeforeUnmount(() => { document.removeEventListener('click', onDocClick); stopPolling(); stopGpuPoll() })
 
 function onModelFocus() { if (models.value.length) modelOpen.value = true }
 function onModelInput() { modelActive.value = 0; modelOpen.value = models.value.length > 0 }
@@ -391,6 +446,9 @@ function openCreate() {
   modelActive.value = 0
   fetchMsg.value = ''
   gpuReport.value = null
+  gpuInstall.value = null
+  gpuPendingRemove.value = false
+  stopGpuPoll()
   if (isOcr.value) loadCatalog()
   modal.value = true
 }
@@ -403,6 +461,9 @@ function openEdit(p) {
   modelActive.value = 0
   fetchMsg.value = ''
   gpuReport.value = null
+  gpuInstall.value = null
+  gpuPendingRemove.value = false
+  stopGpuPoll()
   if (isOcr.value) {
     const optDef = { threads: 3, device: 'cpu', dpi: 200, text_score: 0.5, det_limit_side: 736, layout: true }
     if (!draft.value.options || typeof draft.value.options !== 'object') draft.value.options = { ...optDef }
@@ -412,7 +473,7 @@ function openEdit(p) {
   }
   modal.value = true
 }
-function closeModal() { modal.value = false; modelOpen.value = false }
+function closeModal() { modal.value = false; modelOpen.value = false; stopGpuPoll() }
 
 async function fetchModels() {
   fetching.value = true
@@ -528,6 +589,132 @@ function stopPolling() { if (pollTimer) { clearInterval(pollTimer); pollTimer = 
 // ===== GPU 环境检查（仅 OCR 本地引擎选 GPU 时使用） =====
 const gpuChecking = ref(false)
 const gpuReport = ref(null)
+// 自动安装的 GPU 组件（onnxruntime-gpu + CUDA/cuDNN 运行库 → 数据目录 gpu_libs，重启后端生效）
+const gpuInstall = ref(null)
+const gpuRestarting = ref(false)
+const gpuPendingRemove = ref(false)
+const gpuCancelling = ref(false)
+let gpuPollTimer = null
+
+const gpuInstalling = computed(() => gpuInstall.value?.state === 'running')
+// 下载进度：已下载大小 + 速度（后端按 pip 临时目录体积估算，装完/终态时不显示）
+const gpuProgressText = computed(() => {
+  const mb = Number(gpuInstall.value?.downloaded_mb || 0)
+  if (!gpuInstalling.value || mb <= 0) return ''
+  const sp = Number(gpuInstall.value?.speed_mbps || 0)
+  const txt = mb >= 100 ? mb.toFixed(0) : mb.toFixed(1)
+  return `已下载 ${txt} MB` + (sp > 0 ? ` · 约 ${sp >= 10 ? sp.toFixed(0) : sp.toFixed(1)} MB/s` : '')
+})
+const gpuNeedExtras = computed(() => !!gpuReport.value?.auto_install?.extras)
+const gpuPendingRestart = computed(() =>
+  (gpuInstall.value?.state === 'success' && !!gpuReport.value && !gpuReport.value.ready)
+  || gpuPendingRemove.value)
+const gpuPendingText = computed(() => gpuPendingRemove.value
+  ? '已标记移除：重启服务后自动删掉数据目录里的 GPU 组件，回到 CPU 版 onnxruntime'
+  : '✓ GPU 组件已安装到数据目录，重启服务后生效')
+const gpuElapsed = computed(() => {
+  const t = Number(gpuInstall.value?.started_at || 0)
+  return t ? Math.max(0, Math.round(Date.now() / 1000 - t)) : 0
+})
+const gpuAutoInfo = computed(() => gpuReport.value?.gpu_libs || null)
+// 只有 GPU 组件确实来自自动安装，才给「移除」入口（手动装的别误删）
+const gpuAutoInstalled = computed(() => !!gpuAutoInfo.value?.present && !!gpuAutoInfo.value?.auto)
+const showManualSteps = computed(() => !!gpuReport.value && !gpuPendingRestart.value)
+
+function stopGpuPoll() { if (gpuPollTimer) { clearInterval(gpuPollTimer); gpuPollTimer = null } }
+function syncGpuPoll() {
+  if (gpuInstalling.value && !gpuPollTimer) gpuPollTimer = setInterval(loadGpuInstall, 1500)
+  if (!gpuInstalling.value) stopGpuPoll()
+}
+async function loadGpuInstall() {
+  const prev = gpuInstall.value?.state
+  let st = null
+  try { st = await get('/api/ocr/gpu/install', { silent: true }) } catch { /* 重启瞬时失败属正常 */ }
+  if (st) {
+    gpuInstall.value = st
+    if (st.state !== 'running') gpuCancelling.value = false
+    if (prev === 'running' && st.state === 'success') toast('GPU 组件已安装完成，重启服务后生效', 'success')
+    if (prev === 'running' && st.state === 'cancelled') toast('已取消自动安装 GPU 组件', 'info')
+    if (prev === 'running' && st.state === 'failed') toast('自动安装失败：' + (st.error || '未知原因'), 'error')
+  }
+  syncGpuPoll()
+}
+async function startGpuInstall() {
+  try {
+    gpuCancelling.value = false
+    gpuInstall.value = await post('/api/ocr/gpu/install', {})
+    toast('已开始自动安装 GPU 组件，下载需要几分钟，请稍候…', 'info')
+    syncGpuPoll()
+  } catch (e) {
+    toast(e.message || '启动自动安装失败', 'error')
+  }
+}
+// 取消安装：后端杀掉 pip 进程并清理半成品，状态很快变 cancelled（轮询会接着更新）
+async function cancelGpuInstall() {
+  if (gpuCancelling.value) return
+  gpuCancelling.value = true
+  try {
+    const st = await post('/api/ocr/gpu/install/cancel', {})
+    gpuInstall.value = st
+    // 取消很快完成时响应已是 cancelled，此时轮询会停掉，这里自己收尾
+    if (st?.state !== 'running') {
+      gpuCancelling.value = false
+      toast(st?.state === 'cancelled' ? '已取消自动安装 GPU 组件' : '正在取消安装…', 'info')
+    } else {
+      toast('正在取消安装…', 'info')
+    }
+  } catch (e) {
+    gpuCancelling.value = false
+    toast(e.message || '取消安装失败，请重启服务后再试', 'error')
+  }
+  syncGpuPoll()
+}
+// 重启后轮询健康检查，等后端回来再重新体检 GPU 环境
+async function waitBackend(timeoutMs = 90000) {
+  const t0 = Date.now()
+  await new Promise(r => setTimeout(r, 1500))   // 先让旧进程退掉，避免旧进程还在时立刻判成功
+  while (Date.now() - t0 < timeoutMs) {
+    try {
+      const r = await fetch('/api/health', { credentials: 'include', cache: 'no-store' })
+      if (r.ok) return true
+    } catch { /* 还没起来 */ }
+    await new Promise(r => setTimeout(r, 1500))
+  }
+  return false
+}
+async function restartForGpu() {
+  if (gpuRestarting.value) return
+  gpuRestarting.value = true
+  try {
+    await post('/api/ocr/gpu/restart', {}, { silent: true })
+  } catch (e) {
+    gpuRestarting.value = false
+    toast(e.message || '重启服务失败，请手动重启后端服务', 'error')
+    return
+  }
+  const ok = await waitBackend()
+  gpuRestarting.value = false
+  if (!ok) { toast('服务重启后 90 秒内没连上，请检查后端进程或容器状态', 'error'); return }
+  gpuPendingRemove.value = false
+  gpuInstall.value = null
+  await checkGpu(true)
+  toast('服务已重启，已重新检查 GPU 环境', 'success')
+}
+async function removeAutoGpu() {
+  if (gpuInstalling.value || gpuRestarting.value) return
+  if (!window.confirm('移除自动安装到数据目录的 GPU 组件（onnxruntime-gpu 与 CUDA / cuDNN 运行库）？移除后本地 OCR 的 GPU 模式不可用，需要重新自动安装或手动安装。')) return
+  try {
+    const res = await post('/api/ocr/gpu/uninstall', {})
+    if (res.pending_restart) {
+      gpuPendingRemove.value = true
+      toast(res.message || '已标记移除，重启服务后生效', 'success')
+    } else {
+      toast(res.message || '已移除', 'success')
+      gpuPendingRemove.value = false
+      await checkGpu(true)
+    }
+  } catch (e) { toast(e.message || '移除失败', 'error') }
+}
 
 async function checkGpu(force = false) {
   if (gpuChecking.value) return
@@ -535,6 +722,7 @@ async function checkGpu(force = false) {
   try {
     const url = force ? '/api/ocr/gpu/check?refresh=1' : '/api/ocr/gpu/check'
     gpuReport.value = await get(url, { silent: true })
+    loadGpuInstall()
   } catch (e) {
     toast(e.message || '检查失败', 'error')
   } finally { gpuChecking.value = false }
@@ -744,5 +932,26 @@ watch([() => props.kind, base], () => {
 .ocr-gpu-tip { font-size: 12px; color: var(--text); line-height: 1.55; }
 .ocr-gpu-cmd { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; color: var(--text); background: #fff; border: 1px solid var(--line); border-radius: 7px; padding: 7px 9px; word-break: break-all; cursor: pointer; }
 .ocr-gpu-cmd:hover { border-color: var(--primary); color: var(--primary); }
+/* GPU 组件自动安装 */
+.gpu-auto { display: flex; flex-direction: column; gap: 7px; }
+.gpu-auto-actions { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
+.gpu-auto-hint { font-size: 12px; color: var(--muted); line-height: 1.55; }
+.gpu-auto-progress { display: flex; align-items: flex-start; gap: 10px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 9px; background: #fff; }
+.gpu-auto-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
+.gpu-auto-stage { font-size: 12.5px; font-weight: 600; color: var(--text); line-height: 1.5; }
+.gpu-auto-step { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; color: var(--muted); line-height: 1.5; word-break: break-all; }
+.gpu-auto-stat { font-size: 12px; font-weight: 600; color: var(--primary); line-height: 1.5; }
+.gpu-cancel-btn { flex: 0 0 auto; align-self: flex-start; }
+.gpu-spin { width: 15px; height: 15px; margin-top: 2px; flex: 0 0 auto; border: 2px solid var(--line); border-top-color: var(--primary); border-radius: 50%; animation: gpu-spin .8s linear infinite; }
+@keyframes gpu-spin { to { transform: rotate(360deg); } }
+.gpu-auto-done { display: flex; flex-direction: column; gap: 7px; padding: 9px 11px; border: 1px solid #bfe6d2; border-radius: 9px; background: #f2fbf6; }
+.gpu-auto-ok { font-size: 12.5px; font-weight: 600; color: var(--ok); line-height: 1.5; }
+.gpu-auto-fail { display: flex; flex-direction: column; gap: 5px; padding: 9px 11px; border: 1px solid #f0c4c4; border-radius: 9px; background: #fdf4f4; }
+.gpu-auto-err { font-size: 12.5px; font-weight: 600; color: var(--danger); line-height: 1.5; word-break: break-word; }
+.gpu-auto-tail { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: var(--muted); line-height: 1.5; max-height: 128px; overflow-y: auto; background: #fff; border: 1px solid var(--line-soft); border-radius: 7px; padding: 6px 8px; white-space: pre-wrap; word-break: break-all; }
+.gpu-manual-title { font-size: 12px; font-weight: 600; color: var(--muted); margin-top: 4px; }
+.gpu-auto-remove { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 6px; }
+.gpu-remove-btn { border: 1px solid var(--line); background: #fff; color: var(--muted); font-size: 11.5px; padding: 4px 10px; border-radius: 7px; cursor: pointer; }
+.gpu-remove-btn:hover { border-color: var(--danger); color: var(--danger); }
 @media (max-width: 640px) { .modal-body { grid-template-columns: 1fr; } }
 </style>

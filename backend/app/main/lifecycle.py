@@ -14,6 +14,10 @@ mcp_asgi = mcp.streamable_http_app()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # 自动安装到数据目录的 GPU 组件（onnx_gpu 用的 onnxruntime-gpu + CUDA 库）在导入 onnxruntime 之前挂上；
+    # 放在最前面，保证后面任何 probe / 推理用的都是 GPU 版
+    from .. import ocr
+    ocr.activate_gpu_libs()
     from ..database import init_db
     init_db()
     # 加载管理员保存的设置并热更新到 settings（向量化地址等）

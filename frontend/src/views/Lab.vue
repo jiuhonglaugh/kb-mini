@@ -12,11 +12,23 @@
       <button class="run-btn" @click="doRetrieve" :disabled="!query || busy">召回测试</button>
       <button class="primary run-btn" @click="doAsk" :disabled="!query || !qaEnabled || busy">问答</button>
       <div class="param-summary">
-        <span>Top-K {{ topK }}</span>
-        <span>阈值 {{ threshold }}</span>
-        <span>混合{{ hybrid ? '开' : '关' }}</span>
-        <span>重排{{ rerankOn ? '开' : '关' }}</span>
-        <span v-if="rewriteMode !== 'off'" class="param-rw">改写{{ rewriteMode === 'always' ? '总开' : '兜底' }}</span>
+        <span class="ps-chip">Top-K {{ topK }}</span>
+        <span class="ps-chip">阈值 {{ threshold }}</span>
+        <button
+          type="button" class="ps-toggle" :class="{ on: hybrid }" :aria-pressed="hybrid"
+          title="混合检索（向量语义 + 关键词）：点击切换开关，与「修改参数」里的同名选项联动"
+          @click="toggleHybrid"
+        >混合检索 <em>{{ hybrid ? '开' : '关' }}</em></button>
+        <button
+          type="button" class="ps-toggle" :class="{ on: rerankOn }" :aria-pressed="rerankOn"
+          :title="(cfgDefaults.rerank ? '重排序默认开启（跟随设置）' : '重排序默认关闭（跟随设置）') + '，可在此快速开关做对比；与「修改参数」里的同名选项联动'"
+          @click="toggleRerank"
+        >✨ 重排序 <em>{{ rerankOn ? '开' : '关' }}</em></button>
+        <button
+          type="button" class="ps-toggle rw" :class="{ on: rewriteMode !== 'off' }" :aria-pressed="rewriteMode !== 'off'"
+          :title="'问题改写（当前：' + rewriteShortLabel + '）：点击开关；改写档位（低分兜底 / 总是改写）在「修改参数」里选择'"
+          @click="toggleRewrite"
+        >🧠 问题改写 <em>{{ rewriteShortLabel }}</em></button>
       </div>
       <button class="ghost param-btn" :class="{ on: paramsOpen }" @click="paramsOpen = !paramsOpen">⚙ 修改参数 {{ paramsOpen ? '▴' : '▾' }}</button>
     </div>
@@ -88,22 +100,22 @@
         <button class="ghost small" @click="paramsOpen = false">收起</button>
       </div>
       <ParamsSourceBar :items="effParams" />
-      <div class="iface-grid">
-        <label>向量化接口
+      <div class="iface-row">
+        <label class="iface">向量化接口
           <select v-model="embedProfileId">
             <option value="">各库自身绑定（推荐）</option>
             <option v-for="p in embProfiles" :key="p.id" :value="p.id">{{ p.name }} · {{ p.model || '自动' }}</option>
           </select>
         </label>
-        <label>问答接口
+        <label class="iface">问答接口
           <select v-model="qaProfileId">
             <option value="">默认问答接口</option>
             <option v-for="p in qaProfiles" :key="p.id" :value="p.id">{{ p.name }} · {{ p.model }}</option>
           </select>
         </label>
-        <label>重排序接口
+        <label class="iface">重排序接口
           <select v-model="rerankProfileId">
-            <option value="">自动选择（团队默认 → 个人默认）</option>
+            <option value="">自动（团队 → 个人）</option>
             <optgroup v-if="rerankProfiles.length" label="个人接口">
               <option v-for="p in rerankProfiles" :key="p.id" :value="p.id">{{ p.name }} · {{ p.model || '重排模型' }}</option>
             </optgroup>
@@ -112,23 +124,20 @@
             </optgroup>
           </select>
         </label>
-      </div>
-      <div class="params">
-        <label>Top-K <input v-model.number="topK" type="number" min="1" max="20" @input="touched.top_k = true" /></label>
-        <label>阈值 <input v-model.number="threshold" type="number" step="0.05" min="0" max="1" @input="touched.threshold = true" /></label>
-        <label class="check"><input v-model="hybrid" type="checkbox" @change="touched.hybrid = true" /> 混合检索</label>
-        <label class="check" :title="cfgDefaults.rerank ? '默认开启（跟随设置），可在此临时关闭做对比' : '默认关闭（跟随设置），可在此临时开启做对比'">
-          <input v-model="rerankOn" type="checkbox" @change="touched.rerank = true" /> ✨ 重排序
-        </label>
-        <label class="rw-field" title="仅本页测试用，不保存；API Token 的问题改写在「API Token」页为每个 Token 单独设置">
+        <label class="mini-num">Top-K <input v-model.number="topK" type="number" min="1" max="20" @input="touched.top_k = true" /></label>
+        <label class="mini-num">阈值 <input v-model.number="threshold" type="number" step="0.05" min="0" max="1" @input="touched.threshold = true" /></label>
+        <label class="rw-field" title="问题改写档位（仅本页测试用，不保存）；混合检索、重排序、关闭/开启改写在顶栏按钮切换。API Token 的改写档位在「API Token」页按 Token 单独设置">
           问题改写
           <select v-model="rewriteMode">
             <option value="off">关闭</option>
-            <option value="fallback">低分兜底（无命中/低分才改写）</option>
+            <option value="fallback">低分兜底</option>
             <option value="always">总是改写</option>
           </select>
         </label>
       </div>
+      <p class="hint">
+        混合检索（向量 + 关键词）、✨ 重排序、问题改写的开关在顶栏按钮上，点击即可切换，与这里共用同一份参数（切完点「应用并重跑」或「召回测试 / 问答」生效）。
+      </p>
       <p class="hint">
         ✨ 重排序：先粗排召回候选片段，再用重排序接口精排取 Top-K；未配置接口或调用失败时自动回退粗排，不影响检索与问答。
         <template v-if="!rerankProfiles.length && !teamRerankGroups.length">当前还没有可用的重排序接口，可在「模型接口」页（个人或团队）添加。</template>
@@ -176,7 +185,6 @@
         <div class="sources-pane">
           <div class="pane-head">
             <h3>📎 引用 / 召回来源（{{ items.length }}）</h3>
-            <button v-if="pagedItems.length" class="ghost small" @click="toggleExpandAll">{{ allExpanded ? '收起全部 ▴' : '展开全部 ▾' }}</button>
             <span class="spacer"></span>
             <button v-if="items.length" class="ghost small" title="把本次问题与期望命中的资料固化为评测用例，之后可在「检索评测」里用不同参数回归对比" @click="openEvalModal">＋ 转为评测用例</button>
           </div>
@@ -215,11 +223,11 @@
                 </div>
                 <ChunkImage v-if="it.img_key" class="hit-img" :doc-id="it.doc_id" :img-key="it.img_key"
                             :alt="`${it.filename} · 第${it.chunk_index + 1}块（图片块）`" />
-                <pre class="chunk-text" :class="{ full: expandedItems.has(it.chunk_id) }" @click="toggleItem(it.chunk_id)">{{ it.content || '（无内容）' }}</pre>
+                <pre class="chunk-text" :class="{ full: expandedId === it.chunk_id }" @click="toggleItem(it.chunk_id)">{{ it.content || '（无内容）' }}</pre>
                 <div class="result-actions-row">
                   <button class="ghost small" @click.stop="openDetail(it)">🧾 片段与分数</button>
                   <button class="ghost small" @click.stop="locate(it)">📍 定位原文</button>
-                  <button class="chunk-toggle" @click.stop="toggleItem(it.chunk_id)">{{ expandedItems.has(it.chunk_id) ? '收起 ▴' : '展开全文 ▾' }}</button>
+                  <button class="chunk-toggle" @click.stop="toggleItem(it.chunk_id)">{{ expandedId === it.chunk_id ? '收起 ▴' : '展开全文 ▾' }}</button>
                 </div>
               </div>
             </div>
@@ -360,7 +368,7 @@ const scopeOpen = ref(false)   // 范围选择抽屉
 const paramsOpen = ref(false)  // 参数面板
 const lastMode = ref('retrieve')
 const lastRunMs = ref(null)
-const expandedItems = ref(new Set())  // 展开全文的召回项（与审计日志/切块预览一致）
+const expandedId = ref(null)  // 展开全文的召回项：同一时间只展开一条，展开新的会自动收起旧的
 
 const resultReady = ref(false)
 const rerankApplied = computed(() => !!rerankMeta.value?.applied)
@@ -580,18 +588,22 @@ function clearSel() { selectedDocIds.value = [] }
 
 const resultPages = computed(() => Math.max(1, Math.ceil(items.value.length / resultPageSize)))
 const pagedItems = computed(() => items.value.slice((resultPage.value - 1) * resultPageSize, resultPage.value * resultPageSize))
-watch(resultPage, () => { expandedItems.value = new Set() })
+watch(resultPage, () => { expandedId.value = null })
 
+// 同一时间只展开一条：点某条的「展开全文」时，其它已展开的自动收起；再点同一条收起
 function toggleItem(id) {
-  const next = new Set(expandedItems.value)
-  if (next.has(id)) next.delete(id)
-  else next.add(id)
-  expandedItems.value = next
+  expandedId.value = expandedId.value === id ? null : id
 }
-const allExpanded = computed(() => pagedItems.value.length > 0 && pagedItems.value.every(it => expandedItems.value.has(it.chunk_id)))
-function toggleExpandAll() {
-  expandedItems.value = allExpanded.value ? new Set() : new Set(pagedItems.value.map(it => it.chunk_id))
+
+// 顶栏开关按钮：与「修改参数」里的同名控件共用同一份状态，点击立即切换（不自动重跑）
+function toggleHybrid() { hybrid.value = !hybrid.value; touched.hybrid = true }
+function toggleRerank() { rerankOn.value = !rerankOn.value; touched.rerank = true }
+const lastRewriteMode = ref('fallback')   // 记住上次启用的改写档位，供开关按钮一键恢复
+watch(rewriteMode, (v) => { if (v && v !== 'off') lastRewriteMode.value = v })
+function toggleRewrite() {
+  rewriteMode.value = rewriteMode.value === 'off' ? (lastRewriteMode.value || 'fallback') : 'off'
 }
+const rewriteShortLabel = computed(() => rewriteMode.value === 'always' ? '总是' : rewriteMode.value === 'fallback' ? '兜底' : '关')
 
 function rewriteModeLabel(mode) {
   if (mode === 'always') return '总是改写'
@@ -704,7 +716,7 @@ async function doRetrieve() {
   lastMode.value = 'retrieve'
   busy.value = true; resultReady.value = true; answer.value = ''
   qaId.value = 0; feedback.value = null
-  expandedItems.value = new Set()
+  expandedId.value = null
   waitingMsg.value = '检索中…'
   try {
     const r = await post('/api/retrieve', payload())
@@ -723,7 +735,7 @@ async function doAsk() {
   lastMode.value = 'ask'
   busy.value = true; resultReady.value = true
   waitingMsg.value = '生成回答中…'
-  expandedItems.value = new Set()
+  expandedId.value = null
   try {
     const r = await post('/api/ask', payload())
     answer.value = r.answer; items.value = r.sources || []
@@ -742,7 +754,7 @@ function applyAndRun() {
 function clearResult() {
   resultReady.value = false; answer.value = ''; items.value = []; rerankMeta.value = null; rewriteMeta.value = null; resultPage.value = 1
   qaId.value = 0; feedback.value = null; lastRunMs.value = null
-  expandedItems.value = new Set()
+  expandedId.value = null
   detailItem.value = null
 }
 
@@ -772,8 +784,20 @@ function locate(it) {
 .scope-chip.warn { border-color: #ffd591; background: #fff7e6; color: #a86a00; }
 .ask-input { flex: 1 1 240px; width: 240px; min-width: 140px; height: 38px; padding: 0 12px; font-size: 13.5px; border-radius: 9px; box-sizing: border-box; }
 .run-btn { flex-shrink: 0; min-width: 76px; }
-.param-summary { display: flex; align-items: center; gap: 4px; font-size: 11px; color: var(--muted); flex-shrink: 0; }
-.param-summary span { padding: 3px 7px; border-radius: 6px; background: var(--line-soft); white-space: nowrap; }
+.param-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 11px; color: var(--muted); flex-shrink: 0; }
+.ps-chip { padding: 3px 7px; border-radius: 6px; background: var(--line-soft); white-space: nowrap; }
+.ps-toggle {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 5px 10px; border-radius: 999px; border: 1px solid var(--line); background: #fff;
+  color: var(--text-2, #5b6478); font-size: 11.5px; font-weight: 600; line-height: 1.2;
+  cursor: pointer; white-space: nowrap; transition: border-color .15s, background .15s, color .15s;
+}
+.ps-toggle em { font-style: normal; font-size: 10.5px; font-weight: 700; color: var(--muted); }
+.ps-toggle:hover { border-color: #c9c3f5; color: var(--primary); }
+.ps-toggle.on { border-color: #b9b8f5; background: var(--primary-soft, #eef0ff); color: var(--primary); }
+.ps-toggle.on em { color: var(--primary); }
+.ps-toggle.rw.on { border-color: #d9c9ff; background: #f3e8ff; color: #6b53c9; }
+.ps-toggle.rw.on em { color: #6b53c9; }
 .param-btn { flex-shrink: 0; white-space: nowrap; }
 .param-btn.on { border-color: var(--primary); color: var(--primary); background: var(--primary-soft); }
 .strip-time { font-size: 12px; }
@@ -816,13 +840,14 @@ function locate(it) {
 .field label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
 
 /* 参数控件 */
-.params { display: flex; gap: 18px; margin-top: 10px; flex-wrap: wrap; }
-.params label { display: flex; align-items: center; gap: 7px; font-size: 12.5px; }
-.params input[type=number] { width: 70px; padding: 6px 8px; }
-.params .check input { width: 15px; }
-.iface-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 12px; align-items: center; }
-.iface-grid label { display: flex; flex-direction: row; align-items: center; gap: 6px; min-width: 0; height: 36px; font-size: 12.5px; color: var(--muted); line-height: 1; white-space: nowrap; }
-.iface-grid select { flex: 1 1 auto; width: 100%; min-width: 0; max-width: none; height: 36px; padding: 0 6px; font-size: 13px; box-sizing: border-box; }
+/* 接口 + Top-K / 阈值 / 问题改写同一行：接口下拉收窄，省出整行高度 */
+.iface-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 11px; }
+.iface-row .iface { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); white-space: nowrap; min-width: 0; max-width: 100%; }
+.iface-row .iface select { flex: 0 1 auto; width: auto; min-width: 104px; max-width: 165px; height: 34px; padding: 0 6px; font-size: 12.5px; box-sizing: border-box; }
+.iface-row .mini-num { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text); white-space: nowrap; }
+.iface-row .mini-num input { width: 62px; padding: 6px 8px; }
+.iface-row .rw-field { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text); white-space: nowrap; }
+.iface-row .rw-field select { width: auto; max-width: 118px; height: 34px; padding: 0 6px; font-size: 12.5px; box-sizing: border-box; }
 
 /* 结果区：答案 / 引用双栏对照 */
 .result-area { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
@@ -850,21 +875,21 @@ function locate(it) {
 .sources-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 4px 0; display: flex; flex-direction: column; }
 .sources-scroll > .hint, .sources-scroll > .pager-mini { flex-shrink: 0; }
 
-/* 召回来源卡片：每页 4 条均分高度铺满空间，点击展开全文 */
-.result-list { flex: 1 0 auto; display: flex; flex-direction: column; gap: 10px; }
-.result { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; padding: 10px 12px; border: 1px solid var(--line-soft); border-radius: 10px; background: #fafbff; }
-.result:has(.chunk-text.full) { flex: 0 0 auto; }
-.result:has(.hit-img) { flex: 0 0 auto; }
+/* 召回来源卡片：按内容高度排列；折叠时最多 3 行（省略号），展开只允许一条 */
+.result-list { flex: 0 0 auto; display: flex; flex-direction: column; gap: 10px; }
+/* 卡片用普通块级流（不用嵌套 flex 定高）：展开后高度完全由内容决定，不会再出现正文溢出错位 */
+.result { display: block; padding: 10px 12px; border: 1px solid var(--line-soft); border-radius: 10px; background: #fafbff; }
 .result-title-row { flex-shrink: 0; flex-wrap: wrap; gap: 6px; font-size: 12.5px; }
 .result-title-row b { font-weight: 600; }
 .chunk-text {
-  flex: 1 1 auto; min-height: 0;
-  margin: 8px 0 0; padding: 9px 11px; background: #fff; border: 1px solid var(--line-soft); border-radius: 9px;
+  margin: 8px 0 0; padding: 9px 11px 4px; background: #fff; border: 1px solid var(--line-soft); border-radius: 9px;
   font-family: inherit; font-size: 12.5px; line-height: 1.7; color: var(--text);
-  white-space: pre-wrap; word-break: break-word; overflow: hidden;
+  white-space: pre-wrap; word-break: break-word;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
+  max-height: none;   /* 覆盖全局 pre 的 max-height:280px，否则展开后正文会溢出错位 */
   cursor: pointer; user-select: text;
 }
-.chunk-text.full { flex: 0 0 auto; overflow: visible; }
+.chunk-text.full { display: block; -webkit-line-clamp: unset; overflow: visible; max-height: none; padding-bottom: 9px; }
 .result-actions-row { flex-shrink: 0; display: flex; align-items: center; gap: 6px; margin-top: 6px; }
 .chunk-toggle { margin-left: auto; border: none; background: transparent; color: var(--primary); font-size: 11.5px; font-weight: 600; cursor: pointer; padding: 3px 6px; border-radius: 6px; }
 .chunk-toggle:hover { background: var(--primary-soft); }
@@ -879,9 +904,6 @@ function locate(it) {
 .rw-idx { width: 16px; height: 16px; border-radius: 50%; flex-shrink: 0; background: #efe9ff; color: #6b53c9; font-size: 10px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
 .rw-stat { margin-left: auto; font-size: 11px; color: var(--muted); white-space: nowrap; }
 .tag.rw-hit { background: #f3e8ff; color: #7e22ce; }
-.param-rw { color: #7e22ce; }
-.rw-field { display: inline-flex; align-items: center; gap: 6px; }
-.rw-field select { max-width: 190px; }
 .rr-meta.ok { background: #eefbf6; border: 1px solid #b8ecd8; color: #0e7a5f; }
 .rr-meta.warn { background: #fff7e6; border: 1px solid #ffd591; color: #a86a00; }
 .score-recall { background: #f2f3f8; color: #5b6478; }
@@ -906,7 +928,8 @@ function locate(it) {
   .top-bar, .params-panel { width: 100%; min-width: 0; }
   .top-bar { flex-wrap: wrap; }
   .ask-input { flex-basis: 100%; }
-  .iface-grid { grid-template-columns: 1fr; }
+  .iface-row .iface { flex: 1 1 100%; }
+  .iface-row .iface select { flex: 1; max-width: none; }
 }
 
 .hint-link { color: var(--primary); font-weight: 600; margin-left: 4px; }

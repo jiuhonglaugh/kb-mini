@@ -1,4 +1,8 @@
-"""本地 OCR 的 GPU 环境体检：只读探测，不做任何安装。
+"""本地 OCR 的 GPU 环境体检：只读探测 + 接入自动安装的 GPU 组件（写盘动作在 ocr.gpu_install）。
+
+自动安装的组件放在数据目录 gpu_libs/（不写系统 Python、不进镜像）：启动时 activate()
+把它插到 sys.path 最前，import onnxruntime 优先命中 GPU 版；pip 装的 nvidia-* 运行库与它
+同级，onnxruntime.preload_dlls() 能直接找到。
 
 为什么需要它：onnxruntime 的 CUDA 支持取决于运行环境（显卡驱动、装了
 CPU 版还是 GPU 版 onnxruntime、CUDA / cuDNN 运行库版本），每台机器都不一样，
@@ -23,6 +27,82 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+
+from ..config import DATA_DIR
+
+# ---------------------------------------------------------------------------
+# 自动安装的 GPU 组件目录（数据卷内，容器重建 / 升级镜像不丢；由 ocr.gpu_install 写入）
+# ---------------------------------------------------------------------------
+_REMOVE_MARK = ".remove-on-start"
+
+
+def gpu_libs_dir() -> Path:
+    """自动安装的 GPU 组件目录：<数据目录>/gpu_libs。"""
+    return Path(DATA_DIR) / "gpu_libs"
+
+
+_ACTIVATE = {"done": False, "dll_dirs": []}
+
+
+def activate() -> bool:
+    """把自动安装的 GPU 组件接进当前进程（启动时调用；重复调用无害）。
+
+    - 目录存在：插到 sys.path 最前面，import onnxruntime 优先命中这里的 GPU 版；
+      pip 装的 nvidia-* 运行库与它同级，onnxruntime.preload_dlls() 能直接找到；
+      Windows 上再把各 DLL 目录加进 DLL 搜索路径（preload_dlls 的兜底查找也靠 PATH）；
+    - 带「待移除」标记（界面点了移除、但当时组件正被进程占用删不掉）：这里直接把目录删掉，
+      本次进程继续用 CPU 版 onnxruntime。
+    """
+    d = gpu_libs_dir()
+    if not d.is_dir():
+        return False
+    if (d / _REMOVE_MARK).exists():
+        shutil.rmtree(d, ignore_errors=True)
+        return False
+    s = str(d)
+    if s not in sys.path:
+        sys.path.insert(0, s)
+    if os.name == "nt" and not _ACTIVATE["done"]:
+        nv = d / "nvidia"
+        subs = sorted(nv.iterdir()) if nv.is_dir() else []
+        for sub in subs:
+            if not sub.is_dir():
+                continue
+            for cand in (sub / "bin", sub / "bin" / "x86_64", sub / "bin" / "arm64", sub / "lib"):
+                if not cand.is_dir():
+                    continue
+                try:
+                    _ACTIVATE["dll_dirs"].append(os.add_dll_directory(str(cand)))
+                except Exception:  # noqa: BLE001
+                    pass
+                os.environ["PATH"] = str(cand) + os.pathsep + os.environ.get("PATH", "")
+    _ACTIVATE["done"] = True
+    return True
+
+
+def loaded_from_auto() -> bool:
+    """当前进程加载的 onnxruntime 是否来自自动安装目录 gpu_libs。"""
+    mod = sys.modules.get("onnxruntime")
+    f = getattr(mod, "__file__", "") or ""
+    if not f:
+        return False
+    try:
+        Path(f).resolve().relative_to(gpu_libs_dir().resolve())
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _dir_size_mb(p: Path) -> int:
+    total = 0
+    for root, _dirs, files in os.walk(str(p)):
+        for f in files:
+            try:
+                total += os.path.getsize(os.path.join(root, f))
+            except OSError:
+                pass
+    return round(total / 1048576)
+
 
 # ---------------------------------------------------------------------------
 # onnxruntime-gpu 版本 → 需要的 CUDA / cuDNN（来自 onnxruntime 官方 CUDA EP 文档）
@@ -127,6 +207,8 @@ def _probe_onnxruntime() -> dict:
         "providers": [],
         "gpu_build": False,
         "error": "",
+        "file": "",
+        "auto": False,
     }
     try:
         import onnxruntime
@@ -137,6 +219,8 @@ def _probe_onnxruntime() -> dict:
         info["providers"] = providers
         # 能否用 CUDA 只看有没有这个执行提供者：CPU 版包没有
         info["gpu_build"] = "CUDAExecutionProvider" in providers
+        info["file"] = str(getattr(onnxruntime, "__file__", "") or "")
+        info["auto"] = loaded_from_auto()
     except Exception as e:  # noqa: BLE001
         info["error"] = str(e)[:160]
     if not info["version"]:
@@ -160,6 +244,9 @@ _LIB_MAJOR_RANGE = {"cudart": (10, 13), "cublas": (10, 13), "cudnn": (8, 10)}
 
 def _site_roots() -> list[Path]:
     roots: list[Path] = []
+    gl = gpu_libs_dir()
+    if gl.is_dir():
+        roots.append(gl)
     try:
         for p in site.getsitepackages():
             roots.append(Path(p))
@@ -207,7 +294,9 @@ def _lib_search_dirs() -> list[Path]:
             try:
                 for sub in nv.iterdir():
                     if sub.is_dir():
-                        dirs += [sub / "bin", sub / "lib"]
+                        # CUDA 13 的 consolidate 布局：Windows 在 bin/<arch>/，Linux 在 lib/；
+                        # cuDNN 单独在 nvidia/cudnn/{bin,lib}/。都扫一遍
+                        dirs += [sub / "bin", sub / "lib", sub / "bin" / "x86_64", sub / "bin" / "arm64"]
             except OSError:
                 pass
         for sub in ("torch/lib", "torch/bin"):
@@ -301,6 +390,7 @@ def probe(force: bool = False) -> dict:
 
     检查要调 nvidia-smi（Windows 上几秒），结果缓存 30 秒；用户点「重新检查」时传 force。
     """
+    activate()  # 启动后才装上的 GPU 组件：每次体检先挂上（当前进程已导入 CPU 版时仍需重启）
     now = time.time()
     if not force and _CACHE["data"] is not None and now - float(_CACHE["ts"]) < _CACHE_TTL:
         return _CACHE["data"]
@@ -335,8 +425,8 @@ def _build_report() -> dict:
     if ort["importable"]:
         kind = "GPU 版" if ort["gpu_build"] else "CPU 版"
         details.append(f"onnxruntime {ort['version']}（{kind}）")
-        if ort["gpu_pkg"] and ort["cpu_pkg"]:
-            details.append("提示：onnxruntime 与 onnxruntime-gpu 同时存在，建议只保留 onnxruntime-gpu")
+        if ort["gpu_pkg"] and ort["cpu_pkg"] and not ort["gpu_build"]:
+            details.append("提示：onnxruntime 与 onnxruntime-gpu 同时存在，但当前加载的是 CPU 版，GPU 版还没生效（自动安装的需重启服务）")
     else:
         details.append(f"onnxruntime 不可用：{ort['error'] or '未安装'}")
 
@@ -345,6 +435,15 @@ def _build_report() -> dict:
         details.append(f"显卡：{names} · 驱动 {driver['driver_version']}（驱动支持到 CUDA {driver['cuda_version']}）")
     else:
         details.append(f"显卡：{driver['reason']}")
+
+    gl = gpu_libs_dir()
+    gl_present = gl.is_dir()
+    gl_size = _dir_size_mb(gl) if gl_present else 0
+    if gl_present:
+        if ort.get("auto"):
+            details.append(f"GPU 组件来源：数据目录里自动安装的 gpu_libs（约 {gl_size} MB），已生效")
+        else:
+            details.append(f"数据目录里已有自动安装的 GPU 组件（约 {gl_size} MB），当前进程加载的还是原来的 onnxruntime，重启服务后生效")
 
     lib_desc = []
     for role in ("cudart", "cublas", "cudnn"):
@@ -448,9 +547,26 @@ def _build_report() -> dict:
                    f"保存接口后点「测试」做一次真实推理确认")
         steps.append({"text": "直接保存接口并点「测试」即可；若测试提示回退 CPU，把检查结果发回来定位", "cmd": ""})
 
+    # 是否适合提供「自动安装」（前端据此决定是否显示自动安装按钮；不合适的给出原因）
+    auto = {"possible": False, "extras": bool(missing or mismatch), "reason": "", "target": str(gl)}
+    if status in ("need_ort_gpu", "need_libs"):
+        drv_ver = driver.get("cuda_version") or ""
+        if driver.get("available") and drv_ver and _parse_version(drv_ver)[0] < req["cuda_major"]:
+            auto["reason"] = (f"显卡驱动只支持到 CUDA {drv_ver}，低于 onnxruntime-gpu 需要的 {req['cuda']}；"
+                              "请先把 NVIDIA 驱动升级到支持该版本后再试")
+        elif driver.get("available"):
+            auto["possible"] = True
+        else:
+            auto["reason"] = "本机没有可用的 NVIDIA 显卡 / 驱动，装 GPU 版也用不上"
+    elif status == "ready":
+        auto["reason"] = "GPU 环境已就绪，无需再装"
+
     return {
         "status": status,
         "ready": status == "ready",
+        "auto_install": auto,
+        "gpu_libs": {"dir": str(gl), "present": gl_present, "size_mb": gl_size,
+                     "auto": bool(ort.get("auto"))},
         "summary": summary,
         "details": details,
         "steps": steps,
